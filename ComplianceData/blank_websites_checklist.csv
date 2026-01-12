@@ -1,4 +1,4 @@
 domain_name,account,registration,domain,country,site_operational,first_cookies,site_language_translatable,terms_language_translatable,policies_language_translatable,any_site_redirection,online_purchase,cookie_banner_popup,cookie_policy_compliance,privacy_policy_compliance,terms_of_use_compliance,disability_widget,chatbot_presence,chatbot_disclosure,social_media_links,contact_us_page,privacy_policy_opt_in,marketing_opt_in_tick_box,mobile_app_download_link
-www.rpminc.com,rpminc,1996-03-06,rpminc.com,US,True,['PARAGLIDE_LOCALE'],,,,https://www.rpminc.com/,,True,,,,,,,[],,,,
-www.tremco-europe.com,tremco-europe,2013-01-28,tremco-europe.com,US,True,"['ARRAffinity', 'ARRAffinitySameSite', 'ARRAffinitySameSite']",,,,https://www.tremco-europe.com/en-gb,,True,,,,,,,[],,,,
-www.carboline.com,carboline,1996-02-12,carboline.com,US,True,[],,,,https://www.carboline.com/,,True,,,,,,,[],,,,
+www.rpminc.com,rpminc,1996-03-06,rpminc.com,US,True,['PARAGLIDE_LOCALE'],,,,https://www.rpminc.com/,,True,,,,,,,[],True,,,
+www.tremco-europe.com,tremco-europe,2013-01-28,tremco-europe.com,US,True,"['ARRAffinity', 'ARRAffinitySameSite', 'ARRAffinitySameSite', 'OptanonConsent']",,,,https://www.tremco-europe.com/en-gb,,True,,,,,,,[],True,,,
+www.carboline.com,carboline,1996-02-12,carboline.com,US,True,[],,,,https://www.carboline.com/,,True,,,,,,,[],True,,,
