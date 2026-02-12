@@ -21,15 +21,15 @@ class SiteState(BaseModel):
 
 
     cookie_banner_popup: Optional[bool] = None
-    cookie_policy_compliance: Optional[str] = None
-    privacy_policy_compliance: Optional[str] = None
-    terms_of_use_compliance: Optional[str] = None
+    cookie_policy_compliance: Optional[bool] = None
+    privacy_policy_compliance: Optional[bool] = None
+    terms_of_use_compliance: Optional[bool] = None
     disability_widget: Optional[bool] = None
     chatbot_presence: Optional[bool] = None
 
     #these are yes or no
     chatbot_disclosure: Optional[bool] = None
-    social_media_links: List[str] = []
+    social_media_links: Optional[bool] = None
     contact_us_page: Optional[bool] = None
     privacy_policy_opt_in: Optional[bool] = None
     marketing_opt_in_tick_box: Optional[bool] = None

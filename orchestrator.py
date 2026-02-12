@@ -6,7 +6,7 @@ from models.session import Session
 from InformationCategories.site_and_business_info import run_site_business_info
 from InformationCategories.legal_and_privacy import run_legal_and_privacy
 from InformationCategories.language_and_location import run_language_and_location
-from InformationCategories.functionality_and_access import run_contact_us
+from InformationCategories.functionality_and_access import run_functionality_and_access
 
 
 
@@ -39,10 +39,9 @@ def run_domain(domain_name:str):
             state = run_site_business_info(state, session)
             state = run_legal_and_privacy(state, session)
             state = run_language_and_location(state,session)
-            state = run_contact_us(state, session)
-            # node3
-            # node4
-            # node5
+            state = run_functionality_and_access(state, session)
+            #node5
+            #node6
 
             return state
         

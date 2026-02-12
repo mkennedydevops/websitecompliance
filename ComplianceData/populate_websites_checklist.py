@@ -1,7 +1,5 @@
 
 
-
-# needs to be tested
 import csv
 from pathlib import Path
 from models.sitestate import SiteState

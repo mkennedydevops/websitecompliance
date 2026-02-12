@@ -1,6 +1,7 @@
 import pandas as pd 
-from orchestrator import run_domain #finish rearchitecture before calling again 
-from  ComplianceData.populate_websites_checklist import update_data #finish rearchitecture before calling again 
+from orchestrator import run_domain
+from ComplianceData.populate_websites_checklist import update_data
+from report_generator import generate_report
 
 
 
@@ -12,7 +13,6 @@ def retrieve_data(filename: str):
 def main(): 
     file = "ComplianceData/Blank_Websites_check 2024.xlsx"
 
-    
     
     data = retrieve_data(file)
     print("========== data retrieved ==========")
@@ -43,6 +43,11 @@ def main():
         print(result ,"\n")
     
     update_data(results)
+
+    print("============ Generating Report ============\n")
+    report_path = generate_report(results)
+    print(f"\nConsolidated report saved: {report_path}\n")
+
 main()
 
 

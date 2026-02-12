@@ -11,7 +11,7 @@ from typing import List, Dict, Optional
 
 #NEED TO GET: 
 #DOMAIN NAME (done)
-#ACCOUNT (todo)
+#ACCOUNT (done)
 #REGISTRATION (done)
 #site operational? (done)
 #DOMAIN (done) 
@@ -71,14 +71,6 @@ class SiteBusinessInfo:
             
 
     def extract_domain(self, host_input: str) -> str | None:
-        """
-        Extracts a registrable domain like 'example.com' from:
-        - 'example.com'
-        - 'www.example.com/path'
-        - 'https://sub.example.co.uk/page'
-        Returns best-effort hostname if tldextract can't form a registrable domain.
-        Returns None if input is invalid.
-        """
         try:
             if not host_input or not isinstance(host_input, str):
                 return None
@@ -109,7 +101,6 @@ class SiteBusinessInfo:
             return None
         
 
-    #HAS NOT BEEN TESTED OR PUT INTO WORKFLOW YET 
     def account_from_domain(self, host_input: str) -> str | None:
         try:
             registrable = self.extract_domain(host_input)  
