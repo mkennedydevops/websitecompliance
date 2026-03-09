@@ -5,9 +5,10 @@ from typing import Optional, List
 class SiteState(BaseModel):
     domain_name: Optional[str] = None
     account: Optional[str] = None
+    group: Optional[str] = None
     registration: Optional[str] = None
     domain: Optional[str] = None
-    country: Optional[str] = None #probably to do with where its registered
+    country: Optional[str] = None #TLD suffix — target country/region (e.g. 'au', 'id', 'asia')
 
     site_operational: Optional[bool] = None
     first_cookies: list[str] = None 
@@ -33,7 +34,7 @@ class SiteState(BaseModel):
     contact_us_page: Optional[bool] = None
     privacy_policy_opt_in: Optional[bool] = None
     marketing_opt_in_tick_box: Optional[bool] = None
-    mobile_app_download_link: Optional[str] = None
+    mobile_app_download_link: Optional[bool] = None
 
     def pretty(self) -> str: #write a pretty print function later 
         pass

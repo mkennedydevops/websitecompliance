@@ -1,15 +1,15 @@
 import re
-import whois
+from urllib.parse import urljoin, urlparse
+from typing import Optional
+
 from models.sitestate import SiteState
 from models.session import Session
-from typing import Optional 
 
 
 #NEED TO GET: 
-#country (done)
 #site language translatable? (done)
-#terms language translatable? (todo)
-#policies language translatable? (todo)
+#terms language translatable? (done)
+#policies language translatable? (done)
 
 
 # ── Translation widget script signatures ──
@@ -32,6 +32,9 @@ TRANSLATION_WIDGET_SIGNATURES = (
     "smartling",
     "bablic.com",
     "conveythis.com",
+    # Accessibility widgets that include built-in translation
+    "cdn.userway.org",
+    "userway.org/api",
 )
 
 # ── CSS selectors for common language-switcher UI patterns ──
@@ -71,10 +74,35 @@ HREFLANG_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# Regex: short language-code links in top-level nav (e.g. "/en", "/fr/", "?lang=de")
+# Regex: short language-code links in top-level nav (e.g. "/en/", "/fr/", "?lang=de")
+# Uses word boundaries to avoid matching /enterprise, /design, /index, /identity, etc.
 LANG_URL_PATTERN = re.compile(
-    r'href\s*=\s*["\'][^"\']*(?:/(?:en|fr|de|es|it|pt|nl|ja|ko|zh|ru|ar|pl|sv|da|no|fi|cs|tr|el|he|th|vi|id|ms|uk|ro|hu|bg|hr|sk|sl|lt|lv|et|sr)(?:[/"\'?#]|$))',
+    r'href\s*=\s*["\'][^"\']*(?:/(?:en|fr|de|es|it|pt|nl|ja|ko|zh|ru|ar|pl|sv|da|no|fi|cs|tr|el|he|th|vi|id|ms|uk|ro|hu|bg|hr|sk|sl|lt|lv|et|sr)(?=[/"\'?#]|$))(?![a-z])',
     re.IGNORECASE,
+)
+
+
+# ── Link keywords / href patterns for navigating to Terms and Privacy pages ──
+
+_TERMS_LINK_KW = (
+    "terms of use", "terms of service", "terms & conditions",
+    "terms and conditions", "user agreement", "legal terms",
+    "conditions of use", "website terms",
+)
+
+_TERMS_HREF_PAT = (
+    "/terms", "/tos", "/terms-of-use", "/terms-of-service",
+    "/terms-and-conditions", "/termsofuse", "/legal/terms",
+)
+
+_PRIVACY_LINK_KW = (
+    "privacy policy", "privacy notice", "privacy statement",
+    "data protection", "data privacy",
+)
+
+_PRIVACY_HREF_PAT = (
+    "/privacy", "/privacy-policy", "/privacy-notice",
+    "/privacypolicy", "/data-privacy", "/legal/privacy",
 )
 
 
@@ -83,29 +111,6 @@ class LanguageLocation:
         self.state = state
         self.session = session
         self.page = session.page
-
-    def get_whois(self, domain: str):
-        """
-        Raw WHOIS lookup (helper method).
-        """
-        return whois.whois(domain)
-
-    def get_registration_country(self, domain: str) -> Optional[str]:
-        """
-        Returns the registration country from WHOIS, or None.
-        """
-        try:
-            w = self.get_whois(domain)
-
-            country = w.country
-            if isinstance(country, list):
-                return country[0]
-
-            return country
-
-        except Exception:
-            return None
-
 
     def _navigate_to_base(self) -> bool:
         """Navigate back to the base URL so detection runs against the homepage."""
@@ -118,28 +123,18 @@ class LanguageLocation:
             return False
 
 
-    def site_language_translatable(self) -> bool:
-        """
-        Returns True if the site provides any mechanism for users to view
-        content in more than one language (translation widget, language
-        selector, hreflang alternate links, etc.).
-        """
-        try:
-            self._navigate_to_base()
-            html = (self.page.content() or "").lower()
-        except Exception:
-            return False
-
-        # 1. Check for hreflang alternate links (≥2 means multi-language)
+    def _page_is_translatable(self, html: str) -> bool:
+        """Check if a page (already loaded) has any translation mechanism."""
+        # hreflang alternate links (≥2 means multi-language)
         if len(HREFLANG_PATTERN.findall(html)) >= 2:
             return True
 
-        # 2. Check for known translation widget scripts
+        # Known translation widget scripts
         for sig in TRANSLATION_WIDGET_SIGNATURES:
             if sig in html:
                 return True
 
-        # 3. Check for language-selector UI elements in the DOM
+        # Language-selector UI elements
         for selector in LANGUAGE_SELECTOR_CSS:
             try:
                 if self.page.locator(selector).first.is_visible(timeout=500):
@@ -147,11 +142,104 @@ class LanguageLocation:
             except Exception:
                 continue
 
-        # 4. Check for multiple language-code URLs in navigation (≥2 distinct)
-        lang_url_matches = LANG_URL_PATTERN.findall(html)
-        if len(set(lang_url_matches)) >= 2:
+        # Multiple language-code URLs in nav (≥2 distinct)
+        if len(set(LANG_URL_PATTERN.findall(html))) >= 2:
             return True
 
+        return False
+
+
+    @staticmethod
+    def _is_same_site(href: str, page_host: str) -> bool:
+        """True if href is relative or points to the same domain."""
+        if not href or href.startswith(("/", "#", "javascript:")):
+            return True
+        try:
+            link_host = (urlparse(href).hostname or "").lower().removeprefix("www.")
+            return link_host == page_host or link_host.endswith(f".{page_host}")
+        except Exception:
+            return True
+
+    def _find_and_navigate(self, text_kw: tuple, href_pat: tuple) -> bool:
+        """Find a same-site link matching text_kw or href_pat, navigate to it."""
+        try:
+            # Scroll to bottom to expose footer links (terms/privacy often live there)
+            self.page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            self.page.wait_for_timeout(1500)
+        except Exception:
+            pass
+
+        try:
+            page_host = (urlparse(self.page.url).hostname or "").lower().removeprefix("www.")
+        except Exception:
+            page_host = ""
+
+        try:
+            links = self.page.locator("a")
+            count = links.count()
+        except Exception:
+            return False
+
+        for i in range(count):
+            try:
+                a = links.nth(i)
+                href = (a.get_attribute("href") or "").strip().lower()
+                text = (a.inner_text(timeout=2000) or "").strip().lower()
+            except Exception:
+                continue
+
+            if not href or href.startswith(("#", "javascript:")):
+                continue
+
+            # Skip third-party links (e.g. Google Maps iframe privacy/terms)
+            if not self._is_same_site(href, page_host):
+                continue
+
+            combined = f"{href} {text}"
+            if any(kw in combined for kw in text_kw) or any(p in href for p in href_pat):
+                try:
+                    resp = self.page.goto(urljoin(self.page.url, href),
+                                          wait_until="domcontentloaded", timeout=10000)
+                    return resp is not None and resp.status < 400
+                except Exception:
+                    return False
+
+        return False
+
+
+    def site_language_translatable(self) -> bool:
+        """True if the homepage has any translation mechanism."""
+        try:
+            self._navigate_to_base()
+            return self._page_is_translatable((self.page.content() or "").lower())
+        except Exception:
+            return False
+
+
+    def _subpage_translatable(self, link_kw: tuple, href_pat: tuple) -> bool:
+        """
+        Navigate to a sub-page (terms or privacy) and check translation.
+
+        Only JS-based translation widgets (Google Translate, Weglot, etc.)
+        can shortcut here — they inject into every page site-wide.
+
+        hreflang tags are NOT shortcutted because they are per-page:
+        a homepage may have hreflang alternates while the /privacy page
+        has none.  We must actually navigate to the target page and check.
+        """
+        try:
+            self._navigate_to_base()
+            home_html = (self.page.content() or "").lower()
+
+            # JS-based widget on homepage → guaranteed on sub-pages too
+            if any(sig in home_html for sig in TRANSLATION_WIDGET_SIGNATURES):
+                return True
+
+            # Navigate to the target page and run the full check there
+            if self._find_and_navigate(link_kw, href_pat):
+                return self._page_is_translatable((self.page.content() or "").lower())
+        except Exception:
+            pass
         return False
 
 
@@ -160,9 +248,15 @@ def run_language_and_location(state: SiteState, session: Session) -> SiteState:
     
     crawler = LanguageLocation(state, session)
 
-    state.country = crawler.get_registration_country(state.domain_name)
-
     state.site_language_translatable = crawler.site_language_translatable()
+
+    # Sub-page translation only matters if the homepage is translatable
+    if state.site_language_translatable:
+        state.terms_language_translatable = crawler._subpage_translatable(_TERMS_LINK_KW, _TERMS_HREF_PAT)
+        state.policies_language_translatable = crawler._subpage_translatable(_PRIVACY_LINK_KW, _PRIVACY_HREF_PAT)
+    else:
+        state.terms_language_translatable = False
+        state.policies_language_translatable = False
 
     return state
 

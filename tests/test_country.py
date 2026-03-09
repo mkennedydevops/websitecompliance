@@ -1,11 +1,11 @@
-from InformationCategories.language_and_location import get_registration_country, get_whois
+from InformationCategories.site_and_business_info import SiteBusinessInfo
 
 
-sites = ["www.rpminc.com","www.tremco-europe.com","www.carboline.com"]
+sites = ["www.rpminc.com", "carboline.id", "tremco.au", "illbruck.ae"]
 
-for site in sites: 
-    print(get_registration_country(site))
-    print(get_whois(site))
+crawler = SiteBusinessInfo(None, None)
+for site in sites:
+    print(f"{site:30s} -> country={crawler.tld_country(site)}")
     
 
 

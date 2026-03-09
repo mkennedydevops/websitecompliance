@@ -1,34 +1,145 @@
+import re
+from urllib.parse import urlparse
+
 from playwright.sync_api import sync_playwright
 from models.sitestate import SiteState
 from models.session import Session 
-
 
 from InformationCategories.site_and_business_info import run_site_business_info
 from InformationCategories.legal_and_privacy import run_legal_and_privacy
 from InformationCategories.language_and_location import run_language_and_location
 from InformationCategories.functionality_and_access import run_functionality_and_access
+from InformationCategories.accessibility_and_automation import run_accessibility_and_automation
 
 
+def normalize_domain(raw: str) -> str:
+    """
+    Clean a raw domain string into a navigable URL.
+
+    Handles all observed formats:
+      'www.rpminc.com'                        → 'https://www.rpminc.com'
+      'https://www.dap.com/'                  → 'https://www.dap.com/'
+      'alphakem.au (new: alphakem.com.au)'    → 'https://alphakem.au'
+      'rust-oleum.in '                        → 'https://rust-oleum.in'
+      'carboline.id'                          → 'https://carboline.id'
+    """
+    s = raw.strip()
+    # Remove parenthetical annotations
+    s = re.sub(r"\s*\(.*$", "", s).strip()
+    if not s.startswith(("http://", "https://")):
+        s = f"https://{s}"
+    return s
 
 
-#function to run one domain, this will be looped on in main.py
-def run_domain(domain_name:str): 
-    state = SiteState(domain_name=domain_name)
-    domain_name = domain_name if domain_name.startswith("http") else f"http://{domain_name}"
+def _extract_fallback(raw: str):
+    """
+    Extract a fallback domain from annotations like:
+      '(new: alphakem.com.au)'             →  'https://alphakem.com.au'
+      '(redirects to: legendbrands.com)'   →  'https://legendbrands.com'
+      '(redirects to pactan.com'           →  'https://pactan.com'
+      '(rustoleum.com.au)'                 →  'https://rustoleum.com.au'
+      '(Carboline Singapore uses carboline.com)' → 'https://carboline.com'
+    Returns None if no annotation present.
+    """
+    # Find the parenthetical part
+    paren = re.search(r"\((.+?)?\)?$", raw.strip())
+    if not paren:
+        return None
+    inside = paren.group(1) or ""
 
+    # Look for a domain-like string (word.word) inside the annotation
+    m = re.search(r"([a-z0-9][-a-z0-9]*\.(?:com|org|net|co|com?\.[a-z]{2}|[a-z]{2,})(?:\.[a-z]{2})?)", inside, re.IGNORECASE)
+    if not m:
+        return None
+    return f"https://{m.group(1)}"
+
+
+def _bare_host(url: str) -> str:
+    """Extract the bare hostname for redirect comparison (strip scheme, www., path, trailing /)."""
+    host = urlparse(url).netloc or url
+    return host.lower().removeprefix("www.").rstrip("/")
+
+
+def _clean_host(url: str) -> str:
+    """Strip scheme and trailing slash to get a plain hostname for state.domain_name."""
+    return url.replace("http://", "").replace("https://", "").rstrip("/")
+
+
+def _try_goto(page, url: str, timeout: int = 30000):
+    """Try navigating to url; on failure retry with www. prefix, then HTTP."""
+    try:
+        return page.goto(url, wait_until="domcontentloaded", timeout=timeout)
+    except Exception:
+        # Retry 1: add www. prefix
+        parsed = urlparse(url)
+        host = parsed.hostname or ""
+        if not host.startswith("www."):
+            www_url = url.replace(f"://{host}", f"://www.{host}", 1)
+            print(f"  [RETRY www] trying {_clean_host(www_url)}")
+            try:
+                return page.goto(www_url, wait_until="domcontentloaded", timeout=timeout)
+            except Exception:
+                pass
+
+        # Retry 2: fall back from https to http (some sites don't support TLS)
+        if url.startswith("https://"):
+            http_url = "http://" + url[8:]
+            print(f"  [RETRY http] trying {_clean_host(http_url)}")
+            try:
+                return page.goto(http_url, wait_until="domcontentloaded", timeout=timeout)
+            except Exception:
+                pass
+
+            # Retry 3: http + www
+            if not host.startswith("www."):
+                http_www = "http://www." + url[8:]
+                print(f"  [RETRY http+www] trying {_clean_host(http_www)}")
+                return page.goto(http_www, wait_until="domcontentloaded", timeout=timeout)
+
+        raise
+
+
+def run_domain(domain_name: str):
+    url = normalize_domain(domain_name)
+    fallback_url = _extract_fallback(domain_name)
+
+    # Preserve original annotation (e.g. "dri-eaz.au (redirects to: legendbrands.com)")
+    raw_label = domain_name.strip()
+    state = SiteState(domain_name=raw_label)
 
     with sync_playwright() as p: 
         browser = p.chromium.launch(headless=True)
-        context = browser.new_context() 
+        context = browser.new_context(
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            viewport={"width": 1920, "height": 1080},
+            ignore_https_errors=True,
+        )
         page = context.new_page() 
 
-        session = Session(browser, context, page, domain_name)
+        session = Session(browser, context, page, url)
 
         try: 
-            page.goto(domain_name, wait_until="domcontentloaded", timeout=15000)
+            # Try primary domain; on failure, retry with fallback if available
+            try:
+                response = _try_goto(page, url)
+            except Exception as e:
+                if fallback_url:
+                    print(f"  [RETRY] {_clean_host(url)} failed, trying fallback {_clean_host(fallback_url)}")
+                    url = fallback_url
+                    session.base_url = url
+                    response = _try_goto(page, url)
+                else:
+                    raise e
 
-            #site redirection if domain_name != context url 
-            state.any_site_redirection = page.url if page.url.rstrip("/") != domain_name.rstrip("/") else False
+            session.initial_status = response.status if response else None
+            session.base_url = page.url
+
+            # Redirect detection: compare bare hostnames so that
+            # www. addition, http→https, and trailing-slash differences
+            # are NOT flagged — only real domain changes count.
+            original_host = _bare_host(url)
+            landed_host = _bare_host(page.url)
+            state.any_site_redirection = page.url if landed_host != original_host else None
 
             #find the initial cookies 
             state.first_cookies = [c["name"] for c in context.cookies()]
@@ -40,7 +151,7 @@ def run_domain(domain_name:str):
             state = run_legal_and_privacy(state, session)
             state = run_language_and_location(state,session)
             state = run_functionality_and_access(state, session)
-            #node5
+            state = run_accessibility_and_automation(state, session)
             #node6
 
             return state

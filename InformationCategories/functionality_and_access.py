@@ -107,10 +107,22 @@ def has_contact_form(html: str) -> bool:
     if "<form" not in html:
         return False
 
-    contact_markers = ("message", "textarea", "subject","contact", "support", "help",
-        "name", "your name", "full name","email", "e-mail","phone", "tel",)
-    
-    return any(m in html for m in contact_markers)
+    # Strong markers — one of these alone is enough (alongside <form>)
+    strong_markers = ("textarea", "message", "your message", "subject",
+                      "contact form", "contact us", "get in touch",
+                      "send us a message", "send message", "inquiry",
+                      "enquiry", "feedback form")
+
+    if any(m in html for m in strong_markers):
+        return True
+
+    # Weak markers — need at least 2 to qualify (avoids login/search false positives)
+    weak_markers = ("your name", "full name", "first name", "last name",
+                    "e-mail", "email address", "phone number",
+                    "company", "organization", "how can we help")
+
+    matches = sum(1 for m in weak_markers if m in html)
+    return matches >= 2
 
 
 def has_mailto(html: str) -> bool:
@@ -335,7 +347,9 @@ def _navigate_to_base(session) -> None:
 def run_functionality_and_access(SiteState: SiteState, Session: Session):
 
     # --- Contact Us (may navigate away from homepage) ---
-    contact_detector = LinkDetector(session=Session,keywords=CONTACT_KEYWORDS,page_validators=CONTACT_VALIDATORS,current_page_validators=(has_mailto, has_phone),)
+    # current_page_validators removed: a phone/mailto on the homepage alone
+    # does not constitute a dedicated "Contact Us" page.
+    contact_detector = LinkDetector(session=Session,keywords=CONTACT_KEYWORDS,page_validators=CONTACT_VALIDATORS,)
     SiteState.contact_us_page = contact_detector.detect()
 
     # --- Social Media Links ---
@@ -344,6 +358,7 @@ def run_functionality_and_access(SiteState: SiteState, Session: Session):
     SiteState.social_media_links = social_detector.detect()
 
     # --- App Download ---
+    _navigate_to_base(Session)
     app_detector = LinkDetector(session=Session,keywords=APP_KEYWORDS,current_page_validators=APP_VALIDATORS,)
     SiteState.mobile_app_download_link = app_detector.detect()
 

@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 from datetime import datetime
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from models.sitestate import SiteState
@@ -11,23 +11,10 @@ from models.session import Session
 
 
 
-#NEED TO GET: 
-# Cookie Banner Pop up? (done) 
-# when does the cookie banner appear (todo) 
-# Cookie Policy Compliance? (todo) 
-# Privacy Policy Compliance? (todo) 
-# does the banner link to privacy policy or cookie policy (todo) 
-# Terms of Use Compliance? (done) 
-# what information is collected when a user types into the search bar (todo) 
-# Privacy Policy Opt-In (todo) 
-# Marketing Opt-In Tick Box (todo) 
+# TODO: when does the cookie banner appear
+# TODO: what information is collected when a user types into the search bar
 
-#list of popular signatures of consent management platform dom selectors 
-#onetrust 
-#cookiebot 
-#didomi 
-#TrustArc 
-#Quantacast 
+# ── Consent Management Platform (CMP) selectors ──
 
 CMP_SELECTORS = [
     # OneTrust
@@ -49,18 +36,14 @@ COOKIE_REGEX = re.compile(
 
 DIALOG_SELECTOR = "dialog, div[role='dialog'], div[aria-modal='true']"
 
-# ── Privacy policy link keywords (for banner check) ──
 PRIVACY_LINK_KEYWORDS = (
     "privacy policy", "privacy notice", "privacy statement",
     "data protection", "data privacy", "data protection policy",
-    "personal data", "personal information",
     "information we collect", "how we use your data",
     "gdpr", "ccpa", "cpra", "lgpd",
     "california privacy", "eu privacy",
     "privacy center", "privacy centre",
-    "privacy rights", "your privacy",
-    "data processing", "data collection",
-    "privacy preferences", "privacy settings",
+    "privacy rights",
     "datenschutz",             # German
     "politique de confidentialité",  # French
     "política de privacidad",  # Spanish
@@ -82,7 +65,6 @@ PRIVACY_HREF_PATTERNS = (
     "/about/privacy", "/info/privacy",
 )
 
-# ── Cookie policy link keywords (for page-wide check) ──
 COOKIE_POLICY_LINK_KEYWORDS = (
     "cookie policy", "cookie notice", "cookie statement",
     "use of cookies", "about cookies", "cookie declaration",
@@ -109,10 +91,8 @@ COOKIE_POLICY_HREF_PATTERNS = (
     "/tracking", "/tracking-technologies",
     "/policies/cookies", "/legal/cookie-policy",
     "/en/cookies", "/us/cookies",
-    "cookie", # catch-all substring in href
 )
 
-# ── Terms of Use link detection ──
 TERMS_LINK_KEYWORDS = (
     "terms of use", "terms of service", "terms & conditions",
     "terms and conditions", "terms-of-use", "terms-of-service",
@@ -126,8 +106,6 @@ TERMS_LINK_KEYWORDS = (
     "legal notice", "legal disclaimer",
     "disclaimer", "terms of access",
     "legal & compliance", "legal and compliance",
-    "legal",
-    "terms",                   # single word
     "nutzungsbedingungen",     # German
     "conditions générales",    # French
     "condiciones de uso",      # Spanish
@@ -148,7 +126,6 @@ TERMS_HREF_PATTERNS = (
     "/legal-notice", "/legal/disclaimer", "/disclaimer",
     "/policies/terms", "/about/terms",
     "/en/terms", "/us/terms",
-    "/legal",  # catch-all for /legal pages
 )
 
 
@@ -159,7 +136,15 @@ def safe_name(url: str) -> str:
     return re.sub(r"[^a-z0-9._-]+", "_", host) or "site"
 
 
+# Regex to match visible "Accept Cookies" style button/link text
+_ACCEPT_COOKIE_RE = re.compile(
+    r"accept\s*(all\s*)?cookie|allow\s*(all\s*)?cookie",
+    re.I,
+)
+
+
 def frame_has_banner(frame) -> bool:
+    # 1. Known CMP platforms
     for sel in CMP_SELECTORS:
         try:
             if frame.locator(sel).first.is_visible():
@@ -167,8 +152,16 @@ def frame_has_banner(frame) -> bool:
         except Exception:
             pass
 
+    # 2. Dialog / aria-modal elements with cookie text
     try:
         if frame.locator(DIALOG_SELECTOR).filter(has_text=COOKIE_REGEX).first.is_visible():
+            return True
+    except Exception:
+        pass
+
+    # 3. Fallback: visible "Accept Cookies" text anywhere on the page
+    try:
+        if frame.get_by_text(_ACCEPT_COOKIE_RE).first.is_visible(timeout=300):
             return True
     except Exception:
         pass
@@ -214,31 +207,6 @@ def screenshot_page(session, banner_found: bool) -> None:
 
 
 
-
-def _find_banner_element(page):
-    """
-    Returns the first visible cookie-banner element (Locator) or None.
-    Checks CMP selectors first, then generic dialog selectors with cookie text.
-    """
-    for frame in page.frames:
-        for sel in CMP_SELECTORS:
-            try:
-                loc = frame.locator(sel).first
-                if loc.is_visible():
-                    return loc
-            except Exception:
-                pass
-
-        try:
-            loc = frame.locator(DIALOG_SELECTOR).filter(has_text=COOKIE_REGEX).first
-            if loc.is_visible():
-                return loc
-        except Exception:
-            pass
-
-    return None
-
-
 def _scroll_to_bottom(page):
     """Scroll to bottom to trigger lazy-loaded footer content."""
     try:
@@ -249,10 +217,7 @@ def _scroll_to_bottom(page):
 
 
 def _get_element_text_signals(element) -> tuple:
-    """
-    Extract all text signals from an element: inner_text, aria-label, title, href.
-    Returns (text, aria, title, href) all lowercase stripped.
-    """
+    """Return (text, aria, title, href) all lowercase stripped."""
     text = ""
     aria = ""
     title_attr = ""
@@ -276,16 +241,35 @@ def _get_element_text_signals(element) -> tuple:
     return text, aria, title_attr, href
 
 
-# Selector that covers links, buttons, and clickable elements
 CLICKABLE_SELECTOR = "a, button, [role='link'], [role='button'], [onclick]"
 
 
-def _search_page_for_keywords(page, text_keywords, href_patterns) -> bool:
+def _is_same_site(href: str, page_host: str) -> bool:
+    """True if href is relative or points to the same domain as the page."""
+    if not href or href.startswith(("/", "#", "javascript:")):
+        return True  # relative or non-navigable — treat as same-site
+    try:
+        link_host = urlparse(href).hostname or ""
+        link_host = link_host.lower().removeprefix("www.")
+        return link_host == page_host or link_host.endswith(f".{page_host}")
+    except Exception:
+        return True
+
+
+def _search_page_for_keywords(page, text_keywords, href_patterns,
+                               require_href: bool = True) -> bool:
+    """Search all frames for a clickable element matching keywords/href patterns.
+    Skips third-party iframe links. require_href=False allows button text matches.
     """
-    Search ALL frames on the page for any clickable element whose text/aria-label/title
-    matches text_keywords OR whose href matches href_patterns.
-    """
+    # Derive the site's own domain for same-site filtering
+    try:
+        page_host = (urlparse(page.url).hostname or "").lower().removeprefix("www.")
+    except Exception:
+        page_host = ""
+
     for frame in page.frames:
+        is_iframe = (frame != page.main_frame)
+
         try:
             elements = frame.locator(CLICKABLE_SELECTOR)
             count = elements.count()
@@ -296,33 +280,34 @@ def _search_page_for_keywords(page, text_keywords, href_patterns) -> bool:
             el = elements.nth(i)
             text, aria, title_attr, href = _get_element_text_signals(el)
 
-            # Check all text sources against keywords
-            for source in (text, aria, title_attr):
-                if source and any(kw in source for kw in text_keywords):
-                    return True
+            has_real_href = bool(
+                href and not href.startswith(("#", "javascript:"))
+            )
 
-            # Check href against patterns
-            if href and any(pat in href for pat in href_patterns):
+            # Skip third-party links in iframes (e.g. Google Maps privacy link)
+            if is_iframe and has_real_href and not _is_same_site(href, page_host):
+                continue
+
+            # href pattern match (always needs a real link)
+            if has_real_href and any(pat in href for pat in href_patterns):
                 return True
+
+            # text/aria/title match — gated by require_href
+            if has_real_href or not require_href:
+                for source in (text, aria, title_attr):
+                    if source and any(kw in source for kw in text_keywords):
+                        return True
 
     return False
 
 
 def detect_banner_links_to_privacy_policy(session) -> bool:
-    """
-    Returns True if ANY clickable element on the page (across all frames)
-    matches a privacy policy pattern — by text, aria-label, title, or href.
-    """
     page = session.page
     _scroll_to_bottom(page)
     return _search_page_for_keywords(page, PRIVACY_LINK_KEYWORDS, PRIVACY_HREF_PATTERNS)
 
 
 def detect_banner_links_to_cookie_policy(session) -> bool:
-    """
-    Returns True if ANY clickable element on the page (across all frames)
-    matches a cookie policy pattern — by text, aria-label, title, or href.
-    """
     page = session.page
     _scroll_to_bottom(page)
     return _search_page_for_keywords(page, COOKIE_POLICY_LINK_KEYWORDS, COOKIE_POLICY_HREF_PATTERNS)
@@ -339,43 +324,252 @@ def _navigate_to_base(session) -> None:
 
 
 def detect_terms_of_use(session) -> bool:
-    """
-    Returns True if ANY clickable element on the page (across all frames)
-    matches a terms of use / terms of service / terms & conditions pattern
-    — by text, aria-label, title, or href.
-    """
     page = session.page
     _scroll_to_bottom(page)
     return _search_page_for_keywords(page, TERMS_LINK_KEYWORDS, TERMS_HREF_PATTERNS)
 
 
+# ── Shared helpers ────────────────────────────────────────────────────────
+
+_CHECKBOX_SELECTOR = "input[type='checkbox']"
+
+_CHECKBOX_CONTEXT_JS = """
+el => {
+    const parts = [];
+    const aria = el.getAttribute('aria-label');
+    if (aria) parts.push(aria);
+    const id = el.id;
+    if (id) {
+        const label = document.querySelector(`label[for='${id}']`);
+        if (label) parts.push(label.innerText);
+    }
+    if (el.parentElement) parts.push(el.parentElement.innerText || '');
+    if (el.nextElementSibling) parts.push(el.nextElementSibling.innerText || '');
+    return parts.join(' ');
+}
+"""
+
+
+def _scan_checkboxes(page, keywords: tuple) -> bool:
+    """True if any checkbox's surrounding text matches a keyword."""
+    for frame in page.frames:
+        try:
+            checkboxes = frame.locator(_CHECKBOX_SELECTOR)
+            count = checkboxes.count()
+        except Exception:
+            continue
+        for i in range(count):
+            try:
+                ctx = (checkboxes.nth(i).evaluate(_CHECKBOX_CONTEXT_JS) or "").lower()
+                if ctx.strip() and any(kw in ctx for kw in keywords):
+                    return True
+            except Exception:
+                continue
+    return False
+
+
+def _any_selector_visible(page, selectors: list) -> bool:
+    """True if any CSS selector in *selectors* is visible in any frame."""
+    for frame in page.frames:
+        for sel in selectors:
+            try:
+                if frame.locator(sel).first.is_visible(timeout=300):
+                    return True
+            except Exception:
+                continue
+    return False
+
+
+_SUBPAGE_LINK_KW = (
+    "contact", "contact-us", "newsletter", "subscribe",
+    "sign-up", "signup", "register", "create-account",
+)
+_SUBPAGE_HREF_PAT = (
+    "/contact", "/contact-us", "/newsletter", "/subscribe",
+    "/sign-up", "/signup", "/register", "/create-account",
+)
+
+
+def _collect_subpage_targets(page, base_url: str, max_targets: int = 3) -> list:
+    """Return up to *max_targets* contact/newsletter/signup URLs from the page."""
+    try:
+        links = page.locator("a")
+        count = links.count()
+    except Exception:
+        return []
+
+    targets = []
+    for i in range(count):
+        try:
+            href = (links.nth(i).get_attribute("href") or "").strip().lower()
+            text = (links.nth(i).inner_text(timeout=2000) or "").strip().lower()
+        except Exception:
+            continue
+        if not href or href.startswith(("#", "javascript:")):
+            continue
+        combined = f"{href} {text}"
+        if any(kw in combined for kw in _SUBPAGE_LINK_KW) or \
+           any(p in href for p in _SUBPAGE_HREF_PAT):
+            full = urljoin(base_url, href)
+            if full not in targets:
+                targets.append(full)
+                if len(targets) >= max_targets:
+                    break
+    return targets
+
+
+def _check_subpages(session, detector) -> bool:
+    """Visit candidate sub-pages, return True if *detector(session)* finds a match."""
+    page = session.page
+    _navigate_to_base(session)
+    for href in _collect_subpage_targets(page, session.base_url):
+        try:
+            resp = page.goto(href, wait_until="domcontentloaded", timeout=10000)
+            if resp and resp.status < 400:
+                page.wait_for_timeout(1500)
+                _scroll_to_bottom(page)
+                if detector(session):
+                    return True
+        except Exception:
+            continue
+    return False
+
+
+# ── Privacy Policy Opt-In ─────────────────────────────────────────────────
+
+_OPT_IN_TEXT_KW = (
+    "manage cookies", "cookie preferences", "cookie settings",
+    "manage preferences", "manage my preferences",
+    "customize cookies", "customise cookies",
+    "cookie options", "manage consent",
+    "do not sell", "do not share",
+    "do not sell my personal", "do not sell or share",
+    "opt out", "opt-out", "opt out of sale",
+    "your privacy choices", "your california privacy",
+    "manage my data", "data preferences",
+    "privacy preferences", "privacy settings",
+    "privacy choices", "consent preferences",
+    "preference center", "preference centre",
+    "privacy center", "privacy centre",
+    "withdraw consent", "revoke consent",
+    "manage data", "data rights",
+)
+
+_OPT_IN_HREF_PAT = (
+    "/do-not-sell", "/donotsell", "/opt-out", "/optout",
+    "/cookie-preferences", "/cookie-settings",
+    "/privacy-preferences", "/privacy-settings",
+    "/privacy-choices", "/consent-preferences",
+    "/preference-center", "/preference-centre",
+    "/manage-cookies", "/data-rights",
+    "/ccpa", "/cpra", "/your-privacy-choices",
+)
+
+_OPT_IN_SELECTORS = [
+    "[data-optanon-toggle]",
+    "#CybotCookiebotDialogBodyButtonDecline",
+    "[data-cmp-action='accept']", "[data-cmp-action='reject']",
+    ".truste-show-consent", "#truste-consent-button",
+    ".didomi-components-button",
+    "button[class*='cookie-settings']", "button[class*='cookie-preferences']",
+    "a[class*='cookie-settings']", "a[class*='cookie-preferences']",
+]
+
+_OPT_IN_CHECKBOX_KW = (
+    "i agree to receive", "i consent to receive",
+    "i would like to receive", "i want to receive",
+    "receive promotional", "receive marketing",
+    "promotional and marketing", "marketing communications",
+    "marketing emails", "opt in to marketing",
+    "send me", "contact me with",
+    "consent to the collection", "consent to collect",
+    "consent to processing", "consent to process",
+    "agree to the processing", "agree to the collection",
+    "consent to use my data", "consent to share",
+    "opt in", "opt-in",
+    "subscribe", "newsletter",
+    "keep me updated", "keep me informed",
+    "stay informed", "stay updated",
+    # Consent acknowledgment checkboxes (privacy/terms acceptance)
+    "read and agreed", "read and agree",
+    "agreed to our", "agree to our",
+    "by checking this box", "by checking",
+    "agree to the privacy", "agree to the terms",
+    "accept the privacy", "accept the terms",
+)
+
+
+def detect_privacy_policy_opt_in(session) -> bool:
+    """True if the page offers any opt in/out mechanism for data collection."""
+    page = session.page
+    _scroll_to_bottom(page)
+    return (
+        _search_page_for_keywords(page, _OPT_IN_TEXT_KW, _OPT_IN_HREF_PAT, require_href=False)
+        or _any_selector_visible(page, _OPT_IN_SELECTORS)
+        or _scan_checkboxes(page, _OPT_IN_CHECKBOX_KW)
+    )
+
+
+# ── Marketing Opt-In Tick Box ─────────────────────────────────────────────
+
+_MARKETING_LABEL_KW = (
+    "subscribe", "newsletter", "email updates",
+    "email notifications", "email me",
+    "sign up for emails", "sign up for email",
+    "stay informed", "stay updated",
+    "keep me updated", "keep me informed",
+    "marketing", "promotional", "promotions",
+    "marketing communications", "marketing emails",
+    "receive marketing", "opt in to marketing",
+    "receive promotional", "receive offers",
+    "special offers", "exclusive offers",
+    "i agree to receive", "i consent to receive",
+    "i would like to receive", "i want to receive",
+    "send me", "contact me with",
+)
+
+
+def detect_marketing_opt_in_tick_box(session) -> bool:
+    """True if any checkbox on the page matches marketing opt-in keywords."""
+    page = session.page
+    _scroll_to_bottom(page)
+    return _scan_checkboxes(page, _MARKETING_LABEL_KW)
+
+
 def run_legal_and_privacy(state: SiteState, session) -> SiteState:
-    
     banner_found = detect_cookie_banner_on_loaded_page(session)
     state.cookie_banner_popup = banner_found
 
-    # check entire page for privacy policy / cookie policy / terms links
-    # (scroll + all frames + all clickable elements + aria-label + title + href)
     state.privacy_policy_compliance = detect_banner_links_to_privacy_policy(session)
     state.cookie_policy_compliance = detect_banner_links_to_cookie_policy(session)
 
+    # A visible cookie banner with accept/allow buttons implies compliance
+    if not state.cookie_policy_compliance and banner_found:
+        state.cookie_policy_compliance = True
+
     screenshot_page(session, banner_found)
 
+    # Navigate once and let the page settle for remaining checks
     _navigate_to_base(session)
-    # wait for page to fully settle after navigation before checking terms
     try:
         session.page.wait_for_load_state("domcontentloaded", timeout=10000)
         session.page.wait_for_timeout(2000)
     except Exception:
         pass
+
     state.terms_of_use_compliance = detect_terms_of_use(session)
 
+    # Privacy opt-in: homepage first, then sub-pages
+    state.privacy_policy_opt_in = (
+        detect_privacy_policy_opt_in(session)
+        or _check_subpages(session, detect_privacy_policy_opt_in)
+    )
+
+    # Marketing checkbox: homepage first, then sub-pages
+    _navigate_to_base(session)
+    state.marketing_opt_in_tick_box = (
+        detect_marketing_opt_in_tick_box(session)
+        or _check_subpages(session, detect_marketing_opt_in_tick_box)
+    )
+
     return state
-    
-
-
-
-
-
-
-
