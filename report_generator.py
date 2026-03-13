@@ -364,6 +364,10 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
     # ── helpers ──────────────────────────────────────────────────────────
 
     def section_heading(title: str):
+        # Ensure at least ~30mm for the heading + status + start of narrative
+        space_left = pdf.h - 20 - pdf.get_y()
+        if space_left < 30:
+            pdf.add_page()
         pdf.ln(6)
         pdf.set_font("Helvetica", "B", 14)
         pdf.set_text_color(26, 35, 126)
@@ -483,7 +487,10 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
     thin_line()
 
     # ── Appendix: per-site scan data ─────────────────────────────────────
-    pdf.add_page()
+    # Only add a new page if we're past the halfway mark; avoids a blank page
+    # when the previous section already triggered an auto page-break.
+    if pdf.get_y() > pdf.h * 0.45:
+        pdf.add_page()
     section_heading("Appendix: Per-Site Scan Results")
     body_text(
         "The tables below show the raw signals collected for each website. "
@@ -509,14 +516,19 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
     label_w = content_w * 0.40
     value_w = content_w * 0.60
     line_h = 5  # height per line of text
+    bottom_limit = pdf.h - 20  # match the auto-page-break margin
+
+    def _remaining_space() -> float:
+        """Vertical space (mm) left before the bottom margin."""
+        return bottom_limit - pdf.get_y()
 
     def _calc_lines(text: str, width: float) -> int:
         """Estimate how many lines a string needs inside a given width."""
         if not text:
             return 1
-        char_w = pdf.get_string_width("W")  # widest char estimate
-        chars_per_line = max(int(width / char_w), 1)
-        return max(1, -(-len(text) // chars_per_line))  # ceiling division
+        text_w = pdf.get_string_width(text)
+        usable = max(width, 1)
+        return max(1, -(-int(text_w) // int(usable)) if usable else 1)
 
     def _draw_table_row(label_text: str, value_text: str, fill_color):
         """Draw one table row where both cells wrap and share the same height."""
@@ -524,6 +536,10 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
         value_lines = _calc_lines(value_text, value_w - 2)
         row_lines = max(label_lines, value_lines)
         row_h = max(line_h * row_lines, 7)
+
+        # ── page-break guard: if the row won't fit, start a new page ──
+        if _remaining_space() < row_h:
+            pdf.add_page()
 
         x_start = pdf.get_x()
         y_start = pdf.get_y()
@@ -549,7 +565,14 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
         # move to next row
         pdf.set_xy(x_start, y_start + row_h)
 
+    # Height of the site name + table header + at least 3 data rows
+    min_table_start_h = 8 + 7 + (7 * 3)  # ~36 mm
+
     for state in states:
+        # ── ensure enough room for the table header; otherwise new page ──
+        if _remaining_space() < min_table_start_h:
+            pdf.add_page()
+
         # site header
         pdf.ln(4)
         pdf.set_font("Helvetica", "B", 11)

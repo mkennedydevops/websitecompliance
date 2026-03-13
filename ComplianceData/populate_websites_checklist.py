@@ -1,7 +1,8 @@
 
 
-import csv
 from pathlib import Path
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import PatternFill, Font
 from models.sitestate import SiteState
 
 
@@ -131,20 +132,38 @@ def group_for_account(account: str | None) -> str | None:
 
 
 def update_data(results: list): 
-    filename = Path("ComplianceData/blank_websites_checklist.csv")
-    file_exists = filename.exists() and filename.stat().st_size > 0
-    for result in results: 
-        row = result.model_dump()
-        with open(filename, "a", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=row.keys())
-            if not file_exists:
-                writer.writeheader()
-                file_exists = True
+    filename = Path("ComplianceData/blank_websites_checklist.xlsx")
 
-            writer.writerow(row)
+    blue_fill = PatternFill(start_color="BDD7EE", end_color="BDD7EE", fill_type="solid")
+    black_font = Font(color="000000", bold=True)
+
+    if filename.exists() and filename.stat().st_size > 0:
+        wb = load_workbook(filename)
+        ws = wb.active
+    else:
+        wb = Workbook()
+        ws = wb.active
+        # Write header row from the first result's keys
+        if results:
+            headers = list(results[0].model_dump().keys())
+            ws.append(headers)
+            for cell in ws[1]:
+                cell.fill = blue_fill
+                cell.font = black_font
+
+    for result in results:
+        row = result.model_dump()
+        # Convert list/dict values to strings for Excel compatibility
+        values = [
+            ", ".join(v) if isinstance(v, list) else str(v) if isinstance(v, (dict, list)) else v
+            for v in row.values()
+        ]
+        ws.append(values)
 
         for key, value in row.items():
             print(f"{key}: {value}")
+
+    wb.save(filename)
 
 
 def check_row(domain_name): 

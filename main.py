@@ -21,7 +21,7 @@ def main():
     results = []
 
     domains = 0
-    for domain in data["Domain Name"]:
+    for domain in data["Domain Name"][:5]:
         domains += 1
         clean = normalize_domain(domain).replace("http://", "").replace("https://", "").rstrip("/")
 
