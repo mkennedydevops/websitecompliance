@@ -1,0 +1,34 @@
+# ── Python ────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+
+# ── Virtual environment ──────────────────────────────
+.venv/
+venv/
+ENV/
+
+# ── Secrets / environment ────────────────────────────
+.env
+.env.*
+local.settings.json
+
+# ── IDE / Editor ─────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ── OS artifacts ─────────────────────────────────────
+Thumbs.db
+.DS_Store
+
+# ── Runtime output (regenerated each run) ────────────
+data/evidence/
+data/reports/
+screenshots/

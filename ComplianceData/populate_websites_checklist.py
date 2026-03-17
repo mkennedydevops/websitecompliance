@@ -116,6 +116,14 @@ for _group, _accounts in rpm_groups.items():
         _account_to_group[_name.lower().replace(" ", "").replace("-", "")] = _group
 
 
+# Abbreviations / keywords that appear in domains and map to a group
+_group_keywords = {
+    "Construction Products Group": ["cpg", "constructionproducts"],
+    "Performance Coatings Group":  ["pcg", "performancecoatings"],
+    "Consumer Group":              ["consumer", "consumergroup"],
+}
+
+
 def group_for_account(account: str | None) -> str | None:
     """Return the RPM group name for an account, or None."""
     if not account:
@@ -124,10 +132,15 @@ def group_for_account(account: str | None) -> str | None:
     # exact match first
     if key in _account_to_group:
         return _account_to_group[key]
-    # substring match (e.g. account="legendbrands" contains "legendbrands")
+    # substring match against brand names
     for fragment, group in _account_to_group.items():
         if fragment in key or key in fragment:
             return group
+    # keyword/abbreviation match (e.g. "cpg" in "cpgeurope")
+    for group, keywords in _group_keywords.items():
+        for kw in keywords:
+            if kw in key:
+                return group
     return None
 
 

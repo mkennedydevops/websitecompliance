@@ -1,4 +1,10 @@
+import sys
+if sys.version_info[:2] != (3, 11):
+    sys.exit(f"ERROR: Expected Python 3.11, got {sys.version}. Activate the .venv first.")
+
 import pandas as pd 
+from datetime import datetime
+from pathlib import Path
 from orchestrator import run_domain, normalize_domain
 from models.sitestate import SiteState
 from ComplianceData.populate_websites_checklist import update_data
@@ -21,7 +27,7 @@ def main():
     results = []
 
     domains = 0
-    for domain in data["Domain Name"][:5]:
+    for domain in data["Domain Name"]:
         domains += 1
         clean = normalize_domain(domain).replace("http://", "").replace("https://", "").rstrip("/")
 
@@ -53,11 +59,20 @@ def main():
     
     update_data(results)
 
+    run_id = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+
+    csv_path = Path("data/evidence") / f"compliance_evidence_{run_id}.csv"
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame([r.model_dump() for r in results]).to_csv(csv_path, index=False)
+    print(f"\nEvidence CSV saved: {csv_path}")
+
     print("============ Generating Report ============\n")
-    report_path = generate_report(results)
+    report_path = generate_report(results, run_id=run_id)
     print(f"\nConsolidated report saved: {report_path}\n")
 
-main()
+
+if __name__ == "__main__":
+    main()
 
 
 

@@ -621,7 +621,7 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
 #  STEP 4 — generate_report:  orchestrate steps 1-3
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-def generate_report(states: List[SiteState], output_dir: str = "data/reports") -> str:
+def generate_report(states: List[SiteState], output_dir: str = "data/reports", run_id: str | None = None) -> str:
     """
     Full pipeline:
         format_all_scan_data → call_llm → render_pdf → save file
@@ -634,8 +634,8 @@ def generate_report(states: List[SiteState], output_dir: str = "data/reports") -
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filepath = out / f"compliance_report__{ts}.pdf"
+    ts = run_id or datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    filepath = out / f"compliance_report_{ts}.pdf"
 
     # step 3: render PDF
     render_pdf(report, states, str(filepath))
