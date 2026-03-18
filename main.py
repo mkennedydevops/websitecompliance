@@ -5,10 +5,13 @@ if sys.version_info[:2] != (3, 11):
 import pandas as pd 
 from datetime import datetime
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from orchestrator import run_domain, normalize_domain
 from models.sitestate import SiteState
 from ComplianceData.populate_websites_checklist import update_data
 from report_generator import generate_report
+
+MAX_WORKERS = 10
 
 
 
@@ -26,32 +29,40 @@ def main():
 
     results = []
 
-    domains = 0
-    for domain in data["Domain Name"]:
-        domains += 1
-        clean = normalize_domain(domain).replace("http://", "").replace("https://", "").rstrip("/")
+    domains_list = list(data["Domain Name"])
+    total = len(domains_list)
 
+    def process_domain(idx_domain):
+        idx, domain = idx_domain
+        clean = normalize_domain(domain).replace("http://", "").replace("https://", "").rstrip("/")
         try:
             state = run_domain(domain)
         except Exception as e:
-            print(f"[ERROR] Domain {domains} ({clean}) failed: {e}")
+            print(f"[ERROR] Domain {idx} ({clean}) failed: {e}")
             state = SiteState(domain_name=clean, site_operational=False)
 
-        # Use whatever domain_name the orchestrator settled on (may be fallback)
         display = state.domain_name or clean
-
         print(
             f"\n"
-            f"════════════ DOMAIN {domains} ════════════\n"
+            f"════════════ DOMAIN {idx}/{total} ════════════\n"
             f"Domain:           {display}\n"
-            f"domains counted:  {domains}\n"
             f"\n"
             f"State:\n"
             f"{state}\n"
             f"══════════════════════════════════════════\n"
         )
+        return idx, state
 
-        results.append(state)
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+        futures = {executor.submit(process_domain, (i, d)): i for i, d in enumerate(domains_list, 1)}
+        for future in as_completed(futures):
+            idx, state = future.result()
+            results.append((idx, state))
+
+    # Sort by original order
+    results.sort(key=lambda x: x[0])
+    results = [state for _, state in results]
+
     print("============== Results =============\n")
     for result in results: 
         print( f"════════════════════════\n")
