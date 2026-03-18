@@ -1,11 +1,12 @@
 
 
 import re
-from models.sitestate import SiteState
+
 from models.session import Session
+from models.sitestate import SiteState
 
 
-# ── Shared helpers ───────────────────────────────────────────────────────────
+#── shared helpers ───────────────────────────────────────────────────────────
 
 def _get_html(page) -> str:
     """Return lowercased page HTML, empty string on failure."""
@@ -46,10 +47,10 @@ def _scroll_and_wait(page, wait_ms=2000):
         pass
 
 
-# ── Accessibility Widget ────────────────────────────────────────────────────
+#── accessibility widget ────────────────────────────────────────────────────
 
-# Source signatures (all lowercase for matching)
-# Each must be a domain or filename specific to a known accessibility platform.
+#source signatures (all lowercase for matching)
+#each must be a domain or filename specific to a known accessibility platform.
 _A11Y_SIGS = (
     "userway.org", "cdn.userway.org",
     "accessibe.com", "acsbapp.com", "acsb.js",
@@ -60,7 +61,7 @@ _A11Y_SIGS = (
     "monsido.com", "siteimprove.com",
 )
 
-# Subset whose widgets include built-in translation
+#subset whose widgets include built-in translation
 _A11Y_TRANSLATORS = (
     "userway.org", "cdn.userway.org",
     "accessibe.com", "acsbapp.com", "acsb.js",
@@ -69,13 +70,13 @@ _A11Y_TRANSLATORS = (
 )
 
 _A11Y_SELECTORS = [
-    # Platform-specific
+    #platform-specific
     ".userway", "#userway-s", "[data-userway]", ".uwy",
     ".acsb-trigger", "#acsb-trigger", "[data-acsb]",
     ".audioeye-widget", "[data-audioeye]",
     ".equalweb", ".nagich",
     ".reciteme", "#reciteme",
-    # Generic — require widget-specific class patterns (not just the word 'accessibility')
+    #generic — require widget-specific class patterns (not just the word 'accessibility')
     "div[class*='accessibility-widget']", "div[class*='a11y-widget']",
     "button[class*='accessibility-widget']",
 ]
@@ -94,20 +95,20 @@ def _has_translation_widget(session) -> bool:
     return _html_has_any(_get_html(session.page), _A11Y_TRANSLATORS)
 
 
-# ── Chatbot Detection ───────────────────────────────────────────────────────
+#── chatbot detection ───────────────────────────────────────────────────────
 
-# Platform source signatures (lowercase)
+#platform source signatures (lowercase)
 _CHAT_SIGS = (
     "drift.com", "js.driftt.com",
     "intercom.io", "intercomcdn.com",
     "zopim.com", "zendesk.com/embeddable", "zdassets.com",
     "livechatinc.com", "cdn.livechatinc.com",
     "tidio.co", "tidiochat.com",
-    # NOTE: HubSpot "js.usemessages.com" and "hubspot.com/conversations"
-    # removed — these scripts load as part of HubSpot's marketing suite
-    # even without an active chat widget. HubSpot chatbots are still
-    # detected via HubSpotConversations in _CHAT_JS_RE and
-    # #hubspot-messages-iframe-container in _CHAT_SEL_PLATFORM.
+    #note: hubspot "js.usemessages.com" and "hubspot.com/conversations"
+    #removed — these scripts load as part of hubspot's marketing suite
+    #even without an active chat widget. hubspot chatbots are still
+    #detected via hubspotconversations in _chat_js_re and
+    ##hubspot-messages-iframe-container in _chat_sel_platform.
     "freshchat.com", "wchat.freshchat.com",
     "crisp.chat", "client.crisp.chat",
     "olark.com",
@@ -132,7 +133,7 @@ _CHAT_SIGS = (
     "verloop.io", "landbot.io",
 )
 
-# Single combined regex for JS init globals
+#single combined regex for js init globals
 _CHAT_JS_RE = re.compile(
     r"Tawk_API|window\.__lc|smartsupp\(|jivo_api|ChatraID"
     r"|HubSpotConversations|driftt\.load|fcWidget\.init"
@@ -141,18 +142,19 @@ _CHAT_JS_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Platform-specific selectors only used as a fast visible-check fallback
+#platform-specific selectors only used as a fast visible-check fallback
 _CHAT_SEL_PLATFORM = [
-    # Known platforms
+    #known platforms
     "#drift-widget", "#intercom-container", ".intercom-lightweight-app",
     "#webWidget", "#chat-widget-container", "#tidio-chat",
     ".crisp-client", ".tawk-min-container", "#hubspot-messages-iframe-container",
     ".zsiq_floatmain", "#jivo-iframe-container", "#chatra",
     ".BeaconFabButtonFrame", "#podium-widget", "#gorgias-chat-container",
-    # Generic — catches custom/bespoke chat widgets (Svelte, React, etc.)
-    # A visible button whose aria-label mentions "chat" is a strong signal
+    #generic — catches custom/bespoke chat widgets (svelte, react, etc.)
+    #a visible button whose aria-label mentions "chat" is a strong signal
     "button[aria-label*='chat' i]",
 ]
+
 
 def detect_chatbot(session) -> bool:
     page = session.page
@@ -160,26 +162,26 @@ def detect_chatbot(session) -> bool:
 
     html = _get_html(page)
 
-    # 1. Known platform scripts/URLs in page source
+    #1. known platform scripts/urls in page source
     if _html_has_any(html, _CHAT_SIGS):
         return True
-    # 2. JS init patterns (specific global vars / function calls)
+    #2. js init patterns (specific global vars / function calls)
     if _CHAT_JS_RE.search(html):
         return True
-    # 3. Known platform containers visible on page
+    #3. known platform containers visible on page
     if _any_visible(page, _CHAT_SEL_PLATFORM):
         return True
     return False
 
 
-# ── Chatbot Disclosure ──────────────────────────────────────────────────────
+#── chatbot disclosure ──────────────────────────────────────────────────────
 #
-# Per CA SB 1001 & interface.ai best practices, the key signal is:
-#   Does the chat disclose that it's a bot / AI / not a human?
-# If the chat is with a real human agent, there's no disclosure needed → False.
+#per ca sb 1001 & interface.ai best practices, the key signal is:
+#   does the chat disclose that it's a bot / ai / not a human?
+#if the chat is with a real human agent, there's no disclosure needed → false.
 
 _DISCLOSURE_KW = (
-    # Bot / AI self-identification
+    #bot / ai self-identification
     "i am a bot", "i'm a bot",
     "i am a virtual assistant", "i'm a virtual assistant",
     "i am an ai", "i'm an ai",
@@ -192,20 +194,20 @@ _DISCLOSURE_KW = (
     "powered by ai", "powered by artificial intelligence",
 )
 
-# Selectors for clickable elements that open a chat panel
+#selectors for clickable elements that open a chat panel
 _CHAT_TRIGGER_SEL = [
     'button[aria-label*="chat" i]',
     'button[aria-label*="support" i][aria-label*="chat" i]',
     '[class*="chat-trigger" i]', '[class*="chat-button" i]',
     '[class*="chat-launcher" i]', '[class*="chat-toggle" i]',
     '[class*="chatTrigger"]', '[class*="chatButton"]',
-    # Platform-specific launcher elements
+    #platform-specific launcher elements
     ".intercom-launcher", ".drift-open-chat",
     ".tawk-button", ".crisp-client [data-action='open']",
     "#tidio-chat .tidioChatStart",
 ]
 
-# Broader selectors for containers to scan after the panel is opened
+#broader selectors for containers to scan after the panel is opened
 _CHAT_PANEL_SEL = _CHAT_SEL_PLATFORM + [
     '[role="dialog"]',
     '[class*="chat-panel" i]', '[class*="chat-window" i]',
@@ -233,7 +235,7 @@ def _try_open_chat(page) -> bool:
 
 def _scan_disclosure(page, selectors: list) -> bool:
     """Scan chat containers + child iframes for disclosure keywords."""
-    # Check visible chat containers
+    #check visible chat containers
     for sel in selectors:
         try:
             matches = page.locator(sel)
@@ -246,12 +248,12 @@ def _scan_disclosure(page, selectors: list) -> bool:
                     if any(kw in text for kw in _DISCLOSURE_KW):
                         return True
                 except Exception:
-                    # Stale element or timeout — skip it
+                    #stale element or timeout — skip it
                     continue
         except Exception:
             continue
 
-    # Check child iframes (where platform widgets render)
+    #check child iframes (where platform widgets render)
     for frame in page.frames:
         if frame == page.main_frame:
             continue
@@ -277,20 +279,20 @@ def detect_chatbot_disclosure(session) -> bool:
     """
     page = session.page
 
-    # 1. Scan before clicking (auto-opened or already-expanded chats)
+    #1. scan before clicking (auto-opened or already-expanded chats)
     if _scan_disclosure(page, _CHAT_SEL_PLATFORM):
         return True
 
-    # 2. Try opening the chat panel
+    #2. try opening the chat panel
     if _try_open_chat(page):
-        # 3. Scan again with broader selectors (panel + new iframes)
+        #3. scan again with broader selectors (panel + new iframes)
         if _scan_disclosure(page, _CHAT_PANEL_SEL):
             return True
 
     return False
 
 
-# ── Runner ──────────────────────────────────────────────────────────────────
+#── runner ──────────────────────────────────────────────────────────────────
 
 def _navigate_to_base(session):
     try:
@@ -302,16 +304,16 @@ def _navigate_to_base(session):
 
 
 def run_accessibility_and_automation(state: SiteState, session: Session) -> SiteState:
-    # ── Disability widget (isolated) ──
+    #── disability widget (isolated) ──
     try:
         _navigate_to_base(session)
         state.disability_widget = detect_disability_widget(session)
         if not state.site_language_translatable and _has_translation_widget(session):
             state.site_language_translatable = True
     except Exception:
-        pass  # keep prior values
+        pass  #keep prior values
 
-    # ── Chatbot presence + disclosure (isolated) ──
+    #── chatbot presence + disclosure (isolated) ──
     try:
         _navigate_to_base(session)
         state.chatbot_presence = detect_chatbot(session)
@@ -319,6 +321,6 @@ def run_accessibility_and_automation(state: SiteState, session: Session) -> Site
             detect_chatbot_disclosure(session) if state.chatbot_presence else None
         )
     except Exception:
-        pass  # keep prior values
+        pass  #keep prior values
 
     return state

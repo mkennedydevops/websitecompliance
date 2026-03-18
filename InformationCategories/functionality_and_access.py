@@ -1,22 +1,12 @@
-from models.session import Session 
-from models.sitestate import SiteState
 import re
-from urllib.parse import urljoin
 from typing import Callable, Iterable, Optional
+from urllib.parse import urljoin
+
+from models.session import Session
+from models.sitestate import SiteState
 
 
-
-#implmemented through the LinkDetector class, want to test this class with other examples and get a testing unite for it 
-#all technically done (done enough for the mvp)
-#online purchase? 
-#contact us page? (done)
-#social media links (done)
-#Mobile app download link? 
-
-
-
-
-#  keywords to search for for each link category 
+#keywords to search for for each link category
 
 CONTACT_KEYWORDS = (
     "contact", "contact-us", "contact us", "contactus",
@@ -48,8 +38,8 @@ PURCHASE_KEYWORDS = (
     "shop all", "shop products",
 )
 
-# Keywords that cause false positives — if ANY appear in the link text,
-# skip the link even if a PURCHASE_KEYWORD also matched.
+#keywords that cause false positives — if any appear in the link text,
+#skip the link even if a purchase_keyword also matched.
 PURCHASE_EXCLUSIONS = (
     "purchase stock", "buy stock", "stock purchase",
     "investor", "shareholder", "annual report",
@@ -60,27 +50,28 @@ PURCHASE_EXCLUSIONS = (
     "careers", "jobs", "employment",
 )
 
-#need to make the class reusable for all link types 
-
-
 
 PageValidator = Callable[[str], bool]
 
 
+PHONE_REGEX_STRICT = re.compile(
+    r"(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}"
+)
 
-
-#regex for hrefs and anchor tags, find social media links, contact us, online purchase, mobile app 
-
-PHONE_REGEX_STRICT = re.compile( r"(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}")
-
-APP_STORE_HREF_REGEX = re.compile(r'href\s*=\s*["\'][^"\']*(?:apps\.apple\.com|play\.google\.com/store/apps)[^"\']*["\']',re.IGNORECASE)
+APP_STORE_HREF_REGEX = re.compile(
+    r'href\s*=\s*["\'][^"\']*(?:apps\.apple\.com|play\.google\.com/store/apps)[^"\']*["\']',
+    re.IGNORECASE,
+)
 
 CHECKOUT_HREF_REGEX = re.compile(
     r'href\s*=\s*["\'][^"\']*(?:/cart\b|/checkout\b|/basket\b|/bag\b)[^"\']*["\']',
     re.IGNORECASE,
 )
 
-COMMERCE_PLATFORM_REGEX = re.compile(r"(shopify|woocommerce|bigcommerce|magento|prestashop|snipcart|ecwid)",re.IGNORECASE)
+COMMERCE_PLATFORM_REGEX = re.compile(
+    r"(shopify|woocommerce|bigcommerce|magento|prestashop|snipcart|ecwid)",
+    re.IGNORECASE,
+)
 
 
 SOCIAL_HREF_REGEX = re.compile(
@@ -92,7 +83,7 @@ SOCIAL_HREF_REGEX = re.compile(
     r')[^"\']*["\']',
     re.IGNORECASE)
 
-# Domains used to match social media hrefs when collecting URLs
+#domains used to match social media hrefs when collecting urls
 SOCIAL_DOMAINS = (
     "facebook.com", "fb.com", "instagram.com", "twitter.com", "x.com",
     "linkedin.com", "youtube.com", "youtu.be", "tiktok.com", "threads.net",
@@ -101,13 +92,11 @@ SOCIAL_DOMAINS = (
 )
 
 
-
-
 def has_contact_form(html: str) -> bool:
     if "<form" not in html:
         return False
 
-    # Strong markers — one of these alone is enough (alongside <form>)
+    #strong markers — one of these alone is enough (alongside <form>)
     strong_markers = ("textarea", "message", "your message", "subject",
                       "contact form", "contact us", "get in touch",
                       "send us a message", "send message", "inquiry",
@@ -116,7 +105,7 @@ def has_contact_form(html: str) -> bool:
     if any(m in html for m in strong_markers):
         return True
 
-    # Weak markers — need at least 2 to qualify (avoids login/search false positives)
+    #weak markers — need at least 2 to qualify (avoids login/search false positives)
     weak_markers = ("your name", "full name", "first name", "last name",
                     "e-mail", "email address", "phone number",
                     "company", "organization", "how can we help")
@@ -171,18 +160,18 @@ def has_purchase_flow(html: str) -> bool:
     Returns True only if the page shows strong e-commerce signals:
     a commerce platform script, OR (price indicators AND cart/buy-now elements).
     """
-    # Commerce platform in the source is definitive
+    #commerce platform in the source is definitive
     if COMMERCE_PLATFORM_REGEX.search(html):
         return True
 
-    # Need BOTH price-like text AND transactional UI elements
+    #need both price-like text and transactional ui elements
     has_prices = bool(PRICE_REGEX.search(html))
     has_ecommerce_ui = bool(ECOMMERCE_SIGNALS.search(html))
 
     return has_prices and has_ecommerce_ui
 
 
-#bundle validators together so we can give to the object
+#bundle validators together
 CONTACT_VALIDATORS = (has_contact_form, has_mailto, has_phone)
 SOCIAL_VALIDATORS = (has_social_links,)
 APP_VALIDATORS = (has_app_store_links,)
@@ -215,16 +204,16 @@ def collect_social_media_links(session) -> list[str]:
 
         low = href.lower()
 
-        # skip anchors / javascript
+        #skip anchors / javascript
         if low.startswith("#") or low.startswith("javascript:"):
             continue
 
-        # resolve relative URLs
+        #resolve relative urls
         full_url = urljoin(page.url, href)
         full_low = full_url.lower()
 
         if any(domain in full_low for domain in SOCIAL_DOMAINS):
-            # deduplicate by normalized URL (strip trailing slash)
+            #deduplicate by normalized url (strip trailing slash)
             key = full_url.rstrip("/")
             if key not in seen:
                 seen.add(key)
@@ -233,8 +222,6 @@ def collect_social_media_links(session) -> list[str]:
     return found
 
 
-
-#reusable link detector class 
 class LinkDetector:
     def __init__(self, session, keywords: Iterable[str],
                  page_validators: Optional[Iterable[PageValidator]] = None,
@@ -249,9 +236,6 @@ class LinkDetector:
         self.exclusions = tuple(e.lower() for e in exclusions) if exclusions else ()
         self.timeout_ms = timeout_ms
 
-
-
-
     def detect(self) -> bool:
         url = self._find_link()
 
@@ -262,7 +246,6 @@ class LinkDetector:
             return True
 
         return False
-
 
     def _find_link(self) -> Optional[str]:
         base_url = self.page.url
@@ -291,7 +274,7 @@ class LinkDetector:
 
             combined = f"{low_href} {text}"
 
-            # Skip if any exclusion matches
+            #skip if any exclusion matches
             if self.exclusions and any(ex in combined for ex in self.exclusions):
                 continue
 
@@ -299,8 +282,6 @@ class LinkDetector:
                 return urljoin(base_url, href)
 
         return None
-
-
 
     def _page_has_signals(self, url: str) -> bool:
         try:
@@ -317,7 +298,6 @@ class LinkDetector:
 
         except Exception:
             return False
-        
 
     def _current_page_has_signals(self) -> bool:
         try:
@@ -332,8 +312,6 @@ class LinkDetector:
             return False
 
 
-
-
 def _navigate_to_base(session) -> None:
     """Navigate back to the base URL (earlier detectors may have navigated away)."""
     try:
@@ -346,23 +324,32 @@ def _navigate_to_base(session) -> None:
 
 def run_functionality_and_access(SiteState: SiteState, Session: Session):
 
-    # --- Contact Us (may navigate away from homepage) ---
-    # current_page_validators removed: a phone/mailto on the homepage alone
-    # does not constitute a dedicated "Contact Us" page.
-    contact_detector = LinkDetector(session=Session,keywords=CONTACT_KEYWORDS,page_validators=CONTACT_VALIDATORS,)
+    #--- contact us (may navigate away from homepage) ---
+    #current_page_validators removed: a phone/mailto on the homepage alone
+    #does not constitute a dedicated "contact us" page.
+    contact_detector = LinkDetector(
+        session=Session, keywords=CONTACT_KEYWORDS,
+        page_validators=CONTACT_VALIDATORS,
+    )
     SiteState.contact_us_page = contact_detector.detect()
 
-    # --- Social Media Links ---
+    #--- social media links ---
     _navigate_to_base(Session)
-    social_detector = LinkDetector(session=Session,keywords=SOCIAL_KEYWORDS,current_page_validators=SOCIAL_VALIDATORS,)
+    social_detector = LinkDetector(
+        session=Session, keywords=SOCIAL_KEYWORDS,
+        current_page_validators=SOCIAL_VALIDATORS,
+    )
     SiteState.social_media_links = social_detector.detect()
 
-    # --- App Download ---
+    #--- app download ---
     _navigate_to_base(Session)
-    app_detector = LinkDetector(session=Session,keywords=APP_KEYWORDS,current_page_validators=APP_VALIDATORS,)
+    app_detector = LinkDetector(
+        session=Session, keywords=APP_KEYWORDS,
+        current_page_validators=APP_VALIDATORS,
+    )
     SiteState.mobile_app_download_link = app_detector.detect()
 
-    # --- Online Purchase ---
+    #--- online purchase ---
     _navigate_to_base(Session)
     purchase_detector = LinkDetector(
         session=Session,
@@ -374,11 +361,3 @@ def run_functionality_and_access(SiteState: SiteState, Session: Session):
     SiteState.online_purchase = purchase_detector.detect()
 
     return SiteState
-
-
-
-        
-
-
-
-

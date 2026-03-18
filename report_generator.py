@@ -12,39 +12,40 @@ Logic flow (step by step):
     4. generate_report()       — orchestrates steps 1-3
 """
 
-import os
 import json
+import os
+import re
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from datetime import datetime
 from typing import List
 
-from pydantic import BaseModel
 from dotenv import load_dotenv
-from openai import AzureOpenAI
 from fpdf import FPDF
+from openai import AzureOpenAI
+from pydantic import BaseModel
 
 from models.sitestate import SiteState
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  CONFIG
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  config
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 load_dotenv()
 
-ENDPOINT    = os.getenv("AZURE_OPENAI_ENDPOINT", "")
-API_KEY     = os.getenv("AZURE_OPENAI_API_KEY", "")
-DEPLOYMENT  = os.getenv("AZURE_OPENAI_DEPLOYMENT", "")
+ENDPOINT = os.getenv("AZURE_OPENAI_ENDPOINT", "")
+API_KEY = os.getenv("AZURE_OPENAI_API_KEY", "")
+DEPLOYMENT = os.getenv("AZURE_OPENAI_DEPLOYMENT", "")
 API_VERSION = os.getenv("AZURE_OPENAI_API_VERSION", "2024-02-15-preview")
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  PYDANTIC MODELS — shape the LLM must return
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  pydantic models — shape the llm must return
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 class Status(str, Enum):
-    PASS = "Pass"
+    PASS = "Pass"  # nosec B105
     FAIL = "Fail"
     NEEDS_REVIEW = "Needs Review"
 
@@ -57,9 +58,9 @@ class ReportSection(BaseModel):
 
 class CommonWeakness(BaseModel):
     """A recurring issue found across multiple sites."""
-    weakness: str           # short title
-    affected_sites: List[str]  # domain names
-    detail: str             # 1-2 sentence explanation
+    weakness: str           #short title
+    affected_sites: List[str]  #domain names
+    detail: str             #1-2 sentence explanation
 
 
 class PortfolioReport(BaseModel):
@@ -77,9 +78,9 @@ class PortfolioReport(BaseModel):
     recommendations: List[str]
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  STEP 1 — format_all_scan_data:  List[SiteState] → text for the LLM
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  step 1 — format_all_scan_data:  list[sitestate] → text for the llm
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 def _label(value) -> str:
     if value is True:
@@ -158,9 +159,9 @@ def format_all_scan_data(states: List[SiteState]) -> str:
     return "\n".join(parts)
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  STEP 2 — call_llm:  text summary → PortfolioReport (Pydantic)
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  step 2 — call_llm:  text summary → portfolioreport (pydantic)
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 SYSTEM_PROMPT = """\
 You are a website compliance analyst writing a consolidated internal report \
@@ -228,12 +229,9 @@ Rules:
 """
 
 
-import re
-
-
 def _clean_json(raw: str) -> str:
     """Best-effort cleanup of LLM JSON output."""
-    # Strip markdown fences
+    #strip markdown fences
     raw = raw.strip()
     if raw.startswith("```"):
         raw = raw.split("\n", 1)[1]
@@ -241,18 +239,18 @@ def _clean_json(raw: str) -> str:
         raw = raw.rsplit("```", 1)[0]
     raw = raw.strip()
 
-    # Try parsing as-is first
+    #try parsing as-is first
     try:
         json.loads(raw)
         return raw
     except json.JSONDecodeError:
         pass
 
-    # Fix trailing commas before } or ]
+    #fix trailing commas before } or ]
     raw = re.sub(r",\s*([}\]])", r"\1", raw)
 
-    # Fix unescaped newlines inside strings (replace literal newlines with \n)
-    # This handles the common case where the LLM puts line breaks in narrative strings
+    #fix unescaped newlines inside strings (replace literal newlines with \n)
+    #this handles the common case where the llm puts line breaks in narrative strings
     fixed_chars = []
     in_string = False
     escape_next = False
@@ -282,11 +280,11 @@ def call_llm(states: List[SiteState], max_retries: int = 2) -> PortfolioReport:
     """Send aggregated scan data to Azure OpenAI, return PortfolioReport.
     Retries up to max_retries times if the LLM returns invalid JSON."""
 
-    # 2a. Build the prompt
+    #2a. build the prompt
     summary = format_all_scan_data(states)
     user_msg = f"Portfolio compliance scan data:\n\n{summary}\n\nGenerate the consolidated report JSON."
 
-    # 2b. Call the API
+    #2b. call the api
     client = AzureOpenAI(
         azure_endpoint=ENDPOINT,
         api_key=API_KEY,
@@ -294,7 +292,7 @@ def call_llm(states: List[SiteState], max_retries: int = 2) -> PortfolioReport:
     )
 
     last_error = None
-    for attempt in range(1, max_retries + 2):  # max_retries + 1 total attempts
+    for attempt in range(1, max_retries + 2):  #max_retries + 1 total attempts
         print(f"  LLM call attempt {attempt}...")
 
         response = client.chat.completions.create(
@@ -309,17 +307,17 @@ def call_llm(states: List[SiteState], max_retries: int = 2) -> PortfolioReport:
 
         raw = response.choices[0].message.content.strip()
 
-        # 2c. Clean up the JSON
+        #2c. clean up the json
         cleaned = _clean_json(raw)
 
-        # 2d. Parse into Pydantic model
+        #2d. parse into pydantic model
         try:
             report = PortfolioReport.model_validate_json(cleaned)
             return report
         except Exception as e:
             last_error = e
             print(f"  Attempt {attempt} failed: {e}")
-            # On retry, nudge the LLM to fix its output
+            #on retry, nudge the llm to fix its output
             user_msg = (
                 f"Your previous response had invalid JSON:\n{str(e)[:300]}\n\n"
                 f"Original data:\n{summary}\n\n"
@@ -329,9 +327,9 @@ def call_llm(states: List[SiteState], max_retries: int = 2) -> PortfolioReport:
     raise RuntimeError(f"LLM failed to produce valid JSON after {max_retries + 1} attempts: {last_error}")
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  STEP 3 — render_pdf:  PortfolioReport + List[SiteState] → PDF
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  step 3 — render_pdf:  portfolioreport + list[sitestate] → pdf
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 STATUS_COLORS = {
     "Pass":         (27, 127, 59),
@@ -361,10 +359,10 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
     pdf.alias_nb_pages()
     pdf.set_auto_page_break(auto=True, margin=20)
 
-    # ── helpers ──────────────────────────────────────────────────────────
+    #── helpers ──────────────────────────────────────────────────────────
 
     def section_heading(title: str):
-        # Ensure at least ~30mm for the heading + status + start of narrative
+        #ensure at least ~30mm for the heading + status + start of narrative
         space_left = pdf.h - 20 - pdf.get_y()
         if space_left < 30:
             pdf.add_page()
@@ -392,7 +390,7 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
         pdf.line(pdf.l_margin, pdf.get_y(), pdf.w - pdf.r_margin, pdf.get_y())
         pdf.ln(3)
 
-    # ── Title page ───────────────────────────────────────────────────────
+    #── title page ───────────────────────────────────────────────────────
     pdf.add_page()
     pdf.ln(30)
 
@@ -408,48 +406,54 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
     pdf.ln(6)
     pdf.set_font("Helvetica", "", 11)
     pdf.set_text_color(120, 120, 120)
-    pdf.cell(0, 8, f"{len(states)} websites scanned", align="C", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 8, f"Generated: {datetime.now().strftime('%B %d, %Y at %I:%M %p')}", align="C", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(
+        0, 8, f"{len(states)} websites scanned",
+        align="C", new_x="LMARGIN", new_y="NEXT",
+    )
+    pdf.cell(
+        0, 8, f"Generated: {datetime.now().strftime('%B %d, %Y at %I:%M %p')}",
+        align="C", new_x="LMARGIN", new_y="NEXT",
+    )
 
-    # ── Report body ──────────────────────────────────────────────────────
+    #── report body ──────────────────────────────────────────────────────
     pdf.add_page()
 
-    # Executive Summary
+    #executive summary
     section_heading("Executive Summary")
     body_text(report.executive_summary)
     thin_line()
 
-    # 1. Overall Posture
+    #1. overall posture
     section_heading("1. Overall Compliance Posture")
     status_line(report.overall_posture.status.value)
     body_text(report.overall_posture.narrative)
     thin_line()
 
-    # 2. Cookie & Consent
+    #2. cookie & consent
     section_heading("2. Cookie & Consent Compliance")
     status_line(report.cookie_and_consent.status.value)
     body_text(report.cookie_and_consent.narrative)
     thin_line()
 
-    # 3. Legal Pages
+    #3. legal pages
     section_heading("3. Legal Pages")
     status_line(report.legal_pages.status.value)
     body_text(report.legal_pages.narrative)
     thin_line()
 
-    # 4. Language & Accessibility
+    #4. language & accessibility
     section_heading("4. Language & Accessibility")
     status_line(report.language_and_accessibility.status.value)
     body_text(report.language_and_accessibility.narrative)
     thin_line()
 
-    # 5. User Engagement
+    #5. user engagement
     section_heading("5. User Engagement & Communication")
     status_line(report.user_engagement.status.value)
     body_text(report.user_engagement.narrative)
     thin_line()
 
-    # 6. Common Weaknesses
+    #6. common weaknesses
     section_heading("6. Most Common Weaknesses")
     if report.common_weaknesses:
         content_w = pdf.w - pdf.l_margin - pdf.r_margin
@@ -474,7 +478,7 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
         body_text("No recurring weaknesses identified.")
     thin_line()
 
-    # 7. Recommendations
+    #7. recommendations
     section_heading("7. Recommendations")
     if report.recommendations:
         for i, rec in enumerate(report.recommendations, 1):
@@ -486,9 +490,9 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
         body_text("No recommendations at this time.")
     thin_line()
 
-    # ── Appendix: per-site scan data ─────────────────────────────────────
-    # Only add a new page if we're past the halfway mark; avoids a blank page
-    # when the previous section already triggered an auto page-break.
+    #── appendix: per-site scan data ─────────────────────────────────────
+    #only add a new page if we're past the halfway mark; avoids a blank page
+    #when the previous section already triggered an auto page-break.
     if pdf.get_y() > pdf.h * 0.45:
         pdf.add_page()
     section_heading("Appendix: Per-Site Scan Results")
@@ -498,25 +502,25 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
     )
 
     checks = [
-        ("Country",                 lambda s: s.country or "N/A"),
-        ("Operational",             lambda s: _label(s.site_operational)),
-        ("Cookies on First Visit",  lambda s: ", ".join(s.first_cookies) if s.first_cookies else "None"),
-        ("Cookie Banner",           lambda s: _label(s.cookie_banner_popup)),
-        ("Privacy Policy in Banner",lambda s: _label(s.privacy_policy_compliance)),
+        ("Country", lambda s: s.country or "N/A"),
+        ("Operational", lambda s: _label(s.site_operational)),
+        ("Cookies on First Visit", lambda s: ", ".join(s.first_cookies) if s.first_cookies else "None"),
+        ("Cookie Banner", lambda s: _label(s.cookie_banner_popup)),
+        ("Privacy Policy in Banner", lambda s: _label(s.privacy_policy_compliance)),
         ("Cookie Policy in Banner", lambda s: _label(s.cookie_policy_compliance)),
-        ("Terms of Use",            lambda s: _label(s.terms_of_use_compliance)),
-        ("Language Translatable",   lambda s: _label(s.site_language_translatable)),
-        ("Contact Us Page",         lambda s: _label(s.contact_us_page)),
-        ("Social Media Links",      lambda s: _label(s.social_media_links)),
-        ("Accessibility Widget",    lambda s: _label(s.disability_widget)),
-        ("Chatbot Present",         lambda s: _label(s.chatbot_presence)),
+        ("Terms of Use", lambda s: _label(s.terms_of_use_compliance)),
+        ("Language Translatable", lambda s: _label(s.site_language_translatable)),
+        ("Contact Us Page", lambda s: _label(s.contact_us_page)),
+        ("Social Media Links", lambda s: _label(s.social_media_links)),
+        ("Accessibility Widget", lambda s: _label(s.disability_widget)),
+        ("Chatbot Present", lambda s: _label(s.chatbot_presence)),
     ]
 
     content_w = pdf.w - pdf.l_margin - pdf.r_margin
     label_w = content_w * 0.40
     value_w = content_w * 0.60
-    line_h = 5  # height per line of text
-    bottom_limit = pdf.h - 20  # match the auto-page-break margin
+    line_h = 5  #height per line of text
+    bottom_limit = pdf.h - 20  #match the auto-page-break margin
 
     def _remaining_space() -> float:
         """Vertical space (mm) left before the bottom margin."""
@@ -537,49 +541,49 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
         row_lines = max(label_lines, value_lines)
         row_h = max(line_h * row_lines, 7)
 
-        # ── page-break guard: if the row won't fit, start a new page ──
+        #── page-break guard: if the row won't fit, start a new page ──
         if _remaining_space() < row_h:
             pdf.add_page()
 
         x_start = pdf.get_x()
         y_start = pdf.get_y()
 
-        # draw filled/bordered rectangles for both cells
+        #draw filled/bordered rectangles for both cells
         pdf.set_fill_color(*fill_color)
         pdf.rect(x_start, y_start, label_w, row_h, style="DF")
         pdf.rect(x_start + label_w, y_start, value_w, row_h, style="DF")
 
-        # draw borders
+        #draw borders
         pdf.set_draw_color(180, 180, 180)
         pdf.rect(x_start, y_start, label_w, row_h)
         pdf.rect(x_start + label_w, y_start, value_w, row_h)
 
-        # write label text
+        #write label text
         pdf.set_xy(x_start + 1, y_start + 1)
         pdf.multi_cell(label_w - 2, line_h, label_text)
 
-        # write value text
+        #write value text
         pdf.set_xy(x_start + label_w + 1, y_start + 1)
         pdf.multi_cell(value_w - 2, line_h, value_text)
 
-        # move to next row
+        #move to next row
         pdf.set_xy(x_start, y_start + row_h)
 
-    # Height of the site name + table header + at least 3 data rows
-    min_table_start_h = 8 + 7 + (7 * 3)  # ~36 mm
+    #height of the site name + table header + at least 3 data rows
+    min_table_start_h = 8 + 7 + (7 * 3)  #~36 mm
 
     for state in states:
-        # ── ensure enough room for the table header; otherwise new page ──
+        #── ensure enough room for the table header; otherwise new page ──
         if _remaining_space() < min_table_start_h:
             pdf.add_page()
 
-        # site header
+        #site header
         pdf.ln(4)
         pdf.set_font("Helvetica", "B", 11)
         pdf.set_text_color(26, 35, 126)
         pdf.cell(0, 8, state.domain_name or "Unknown", new_x="LMARGIN", new_y="NEXT")
 
-        # table header row
+        #table header row
         y_hdr = pdf.get_y()
         hdr_h = 7
         pdf.set_font("Helvetica", "B", 9)
@@ -594,7 +598,7 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
         pdf.cell(value_w - 2, 5, "Result")
         pdf.set_xy(pdf.l_margin, y_hdr + hdr_h)
 
-        # table data rows
+        #table data rows
         pdf.set_font("Helvetica", "", 9)
         pdf.set_draw_color(180, 180, 180)
         for idx, (label, getter) in enumerate(checks):
@@ -604,11 +608,12 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
 
         pdf.ln(2)
 
-    # disclaimer
+    #disclaimer
     pdf.ln(8)
     pdf.set_font("Helvetica", "I", 8)
     pdf.set_text_color(120, 120, 120)
-    pdf.multi_cell(0, 5,
+    pdf.multi_cell(
+        0, 5,
         "This report was generated by the RPM Website Compliance Evaluator. "
         "Automated findings should be validated by the legal and privacy team "
         "before any remediation decisions are made."
@@ -617,9 +622,9 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
     pdf.output(filepath)
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  STEP 4 — generate_report:  orchestrate steps 1-3
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  step 4 — generate_report:  orchestrate steps 1-3
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 def generate_report(states: List[SiteState], output_dir: str = "data/reports", run_id: str | None = None) -> str:
     """
@@ -627,17 +632,17 @@ def generate_report(states: List[SiteState], output_dir: str = "data/reports", r
         format_all_scan_data → call_llm → render_pdf → save file
     Returns path to the saved PDF.
     """
-    # step 2: call LLM (step 1 happens inside)
+    #step 2: call llm (step 1 happens inside)
     report: PortfolioReport = call_llm(states)
 
-    # build output path
+    #build output path
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     ts = run_id or datetime.now().strftime("%Y-%m-%d_%H%M%S")
     filepath = out / f"compliance_report_{ts}.pdf"
 
-    # step 3: render PDF
+    #step 3: render pdf
     render_pdf(report, states, str(filepath))
 
     return str(filepath)

@@ -1,6 +1,8 @@
 
+from typing import Optional
+
 from pydantic import BaseModel
-from typing import Optional, List
+
 
 class SiteState(BaseModel):
     domain_name: Optional[str] = None
@@ -8,18 +10,17 @@ class SiteState(BaseModel):
     group: Optional[str] = None
     registration: Optional[str] = None
     domain: Optional[str] = None
-    country: Optional[str] = None #TLD suffix — target country/region (e.g. 'au', 'id', 'asia')
+    country: Optional[str] = None  #tld suffix — target country/region (e.g. 'au', 'id', 'asia')
 
     site_operational: Optional[bool] = None
-    first_cookies: list[str] = None 
+    first_cookies: Optional[list[str]] = None
     site_language_translatable: Optional[bool] = None
     terms_language_translatable: Optional[bool] = None
-    policies_language_translatable: Optional[bool] = None #no idea
+    policies_language_translatable: Optional[bool] = None
 
-    any_site_redirection: Optional[str] = None #domain name change like redirecting to another site not http to https 
-   
+    any_site_redirection: Optional[str] = None  #domain name change like redirecting to another site
+
     online_purchase: Optional[bool] = None
-
 
     cookie_banner_popup: Optional[bool] = None
     cookie_policy_compliance: Optional[bool] = None
@@ -36,5 +37,5 @@ class SiteState(BaseModel):
     marketing_opt_in_tick_box: Optional[bool] = None
     mobile_app_download_link: Optional[bool] = None
 
-    def pretty(self) -> str: #write a pretty print function later 
+    def pretty(self) -> str:
         pass

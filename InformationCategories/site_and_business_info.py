@@ -1,34 +1,26 @@
-from datetime import datetime 
-from models.sitestate import SiteState
-from models.session import Session
-import re
-import whois
-import tldextract
 import json
+import logging
+import re
 import urllib.request
+from datetime import datetime
 from urllib.parse import urlparse
-from playwright.sync_api import sync_playwright
-from typing import List, Dict, Optional
 
+import tldextract
+import whois
 
+from models.session import Session
+from models.sitestate import SiteState
 
-#NEED TO GET: 
-#DOMAIN NAME (done)
-#ACCOUNT (done)
-#REGISTRATION (done)
-#site operational? (done)
-#DOMAIN (done) 
-#what cookies are sent immediately upon visiting the webpage (done)
-#any_site_redirection (done)
+logger = logging.getLogger(__name__)
 
 
 class SiteBusinessInfo:
-    def __init__(self,session, state):
-        self.state = state 
+    def __init__(self, session, state):
+        self.state = state
         self.session = session
-        self.page = session.page 
+        self.page = session.page
         self.context = session.context
-    
+
     def site_active(self) -> bool:
         """Check if the site is operational using the session's initial response.
         Does NOT re-navigate — avoids corrupting page state for downstream modules.
@@ -41,10 +33,8 @@ class SiteBusinessInfo:
         except Exception:
             return False
 
-
-    
     def registration_check(self, domain: str) -> str | None:
-        
+
         try:
             domain = self.extract_domain(domain)
 
@@ -60,9 +50,8 @@ class SiteBusinessInfo:
         except Exception:
             pass
 
-        # Fallback: RDAP
+        #fallback: rdap
         return self._rdap_registration(domain)
-            
 
     def extract_domain(self, host_input: str) -> str | None:
         try:
@@ -93,15 +82,14 @@ class SiteBusinessInfo:
 
         except Exception:
             return None
-        
 
     def account_from_domain(self, host_input: str) -> str | None:
         try:
-            registrable = self.extract_domain(host_input)  
+            registrable = self.extract_domain(host_input)
             if not registrable:
                 return None
 
-            return registrable.split(".")[0] or None       
+            return registrable.split(".")[0] or None
         except Exception:
             return None
 
@@ -110,22 +98,29 @@ class SiteBusinessInfo:
         try:
             if not domain:
                 return None
+            #validate domain contains only safe characters (防 ssrf)
+            if not re.match(r'^[a-zA-Z0-9.-]+$', domain):
+                logger.warning("Invalid domain for RDAP lookup: %s", domain)
+                return None
             url = f"https://rdap.org/domain/{domain}"
+            parsed = urlparse(url)
+            if parsed.scheme != "https" or parsed.hostname != "rdap.org":
+                return None
             req = urllib.request.Request(url, headers={
                 "Accept": "application/rdap+json",
                 "User-Agent": "Mozilla/5.0",
             })
-            resp = urllib.request.urlopen(req, timeout=10)
+            resp = urllib.request.urlopen(req, timeout=10)  # nosec B310
             data = json.loads(resp.read())
             for event in data.get("events", []):
                 if event.get("eventAction") == "registration":
-                    date_str = event["eventDate"][:10]  # "2014-11-13T03:12:32Z" → "2014-11-13"
+                    date_str = event["eventDate"][:10]  #"2014-11-13t03:12:32z" → "2014-11-13"
                     return date_str
         except Exception:
-            pass
+            logger.debug("RDAP lookup failed for %s", domain)
         return None
 
-    # Generic TLDs that don't indicate a country — fall back to WHOIS
+    #generic tlds that don't indicate a country — fall back to whois
     _GENERIC_TLDS = {"com", "org", "net", "info", "biz", "io", "co", "dev", "app", "xyz"}
 
     def tld_country(self, host_input: str) -> str | None:
@@ -144,7 +139,7 @@ class SiteBusinessInfo:
             suffix = extracted.suffix
             if not suffix:
                 return None
-            # For compound TLDs like com.au, co.nz, co.uk → extract just the country code
+            #for compound tlds like com.au, co.nz, co.uk → extract just the country code
             country = suffix.split(".")[-1]
             if country in self._GENERIC_TLDS:
                 return self._whois_country(host_input)
@@ -167,39 +162,30 @@ class SiteBusinessInfo:
             return None
 
 
-
-
-
-def run_site_business_info(SiteState: SiteState, Session: Session): 
-
-    crawler = SiteBusinessInfo(Session,SiteState)
+def run_site_business_info(SiteState: SiteState, Session: Session):
+    crawler = SiteBusinessInfo(Session, SiteState)
 
     SiteState.site_operational = crawler.site_active()
 
-    # Original domain (strip any parenthetical annotation like "(redirects to: ...)")
+    #original domain (strip any parenthetical annotation like "(redirects to: ...)")
     original_domain = re.sub(r"\s*\(.*$", "", SiteState.domain_name or "").strip()
 
-    # domain field keeps the original domain name (without extension)
+    #domain field keeps the original domain name (without extension)
     orig_full = crawler.extract_domain(original_domain)
     SiteState.domain = orig_full.split(".")[0] if orig_full else None
 
-    # account + registration use the landed URL (captures redirects)
+    #account + registration use the landed url (captures redirects)
     landed = Session.base_url
     landed_full = crawler.extract_domain(landed)
 
     SiteState.registration = crawler.registration_check(landed) if landed_full else None
     SiteState.account = crawler.account_from_domain(landed)
 
-    # Resolve RPM group from account name
+    #resolve rpm group from account name
     from ComplianceData.populate_websites_checklist import group_for_account
     SiteState.group = group_for_account(SiteState.account)
 
-    # Country comes from the original TLD, not the redirect target
+    #country comes from the original tld, not the redirect target
     SiteState.country = crawler.tld_country(original_domain)
-    
+
     return SiteState
-
-
-
-
-

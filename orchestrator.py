@@ -1,15 +1,18 @@
+import logging
 import re
 from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
-from models.sitestate import SiteState
-from models.session import Session 
 
-from InformationCategories.site_and_business_info import run_site_business_info
-from InformationCategories.legal_and_privacy import run_legal_and_privacy
-from InformationCategories.language_and_location import run_language_and_location
-from InformationCategories.functionality_and_access import run_functionality_and_access
 from InformationCategories.accessibility_and_automation import run_accessibility_and_automation
+from InformationCategories.functionality_and_access import run_functionality_and_access
+from InformationCategories.language_and_location import run_language_and_location
+from InformationCategories.legal_and_privacy import run_legal_and_privacy
+from InformationCategories.site_and_business_info import run_site_business_info
+from models.session import Session
+from models.sitestate import SiteState
+
+logger = logging.getLogger(__name__)
 
 
 def normalize_domain(raw: str) -> str:
@@ -24,7 +27,7 @@ def normalize_domain(raw: str) -> str:
       'carboline.id'                          → 'https://carboline.id'
     """
     s = raw.strip()
-    # Remove parenthetical annotations
+    #remove parenthetical annotations
     s = re.sub(r"\s*\(.*$", "", s).strip()
     if not s.startswith(("http://", "https://")):
         s = f"https://{s}"
@@ -41,14 +44,17 @@ def _extract_fallback(raw: str):
       '(Carboline Singapore uses carboline.com)' → 'https://carboline.com'
     Returns None if no annotation present.
     """
-    # Find the parenthetical part
+    #find the parenthetical part
     paren = re.search(r"\((.+?)?\)?$", raw.strip())
     if not paren:
         return None
     inside = paren.group(1) or ""
 
-    # Look for a domain-like string (word.word) inside the annotation
-    m = re.search(r"([a-z0-9][-a-z0-9]*\.(?:com|org|net|co|com?\.[a-z]{2}|[a-z]{2,})(?:\.[a-z]{2})?)", inside, re.IGNORECASE)
+    #look for a domain-like string (word.word) inside the annotation
+    m = re.search(
+        r"([a-z0-9][-a-z0-9]*\.(?:com|org|net|co|com?\.[a-z]{2}|[a-z]{2,})(?:\.[a-z]{2})?)",
+        inside, re.IGNORECASE,
+    )
     if not m:
         return None
     return f"https://{m.group(1)}"
@@ -70,7 +76,7 @@ def _try_goto(page, url: str, timeout: int = 30000):
     try:
         return page.goto(url, wait_until="domcontentloaded", timeout=timeout)
     except Exception:
-        # Retry 1: add www. prefix
+        #retry 1: add www. prefix
         parsed = urlparse(url)
         host = parsed.hostname or ""
         if not host.startswith("www."):
@@ -81,7 +87,7 @@ def _try_goto(page, url: str, timeout: int = 30000):
             except Exception:
                 pass
 
-        # Retry 2: fall back from https to http (some sites don't support TLS)
+        #retry 2: fall back from https to http (some sites don't support tls)
         if url.startswith("https://"):
             http_url = "http://" + url[8:]
             print(f"  [RETRY http] trying {_clean_host(http_url)}")
@@ -90,7 +96,7 @@ def _try_goto(page, url: str, timeout: int = 30000):
             except Exception:
                 pass
 
-            # Retry 3: http + www
+            #retry 3: http + www
             if not host.startswith("www."):
                 http_www = "http://www." + url[8:]
                 print(f"  [RETRY http+www] trying {_clean_host(http_www)}")
@@ -103,23 +109,27 @@ def run_domain(domain_name: str):
     url = normalize_domain(domain_name)
     fallback_url = _extract_fallback(domain_name)
 
-    # Preserve original annotation (e.g. "dri-eaz.au (redirects to: legendbrands.com)")
+    #preserve original annotation (e.g. "dri-eaz.au (redirects to: legendbrands.com)")
     raw_label = domain_name.strip()
     state = SiteState(domain_name=raw_label)
 
-    with sync_playwright() as p: 
+    with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            user_agent=(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/131.0.0.0 Safari/537.36"
+            ),
             viewport={"width": 1920, "height": 1080},
             ignore_https_errors=True,
         )
-        page = context.new_page() 
+        page = context.new_page()
 
         session = Session(browser, context, page, url)
 
-        try: 
-            # Try primary domain; on failure, retry with fallback if available
+        try:
+            #try primary domain; on failure, retry with fallback if available
             try:
                 response = _try_goto(page, url)
             except Exception as e:
@@ -134,33 +144,24 @@ def run_domain(domain_name: str):
             session.initial_status = response.status if response else None
             session.base_url = page.url
 
-            # Redirect detection: compare bare hostnames so that
-            # www. addition, http→https, and trailing-slash differences
-            # are NOT flagged — only real domain changes count.
+            #redirect detection: compare bare hostnames so that
+            #www. addition, http→https, and trailing-slash differences
+            #are not flagged — only real domain changes count.
             original_host = _bare_host(url)
             landed_host = _bare_host(page.url)
             state.any_site_redirection = page.url if landed_host != original_host else None
 
-            #find the initial cookies 
+            #find the initial cookies
             state.first_cookies = [c["name"] for c in context.cookies()]
-             
 
-
-            #RUN SESSION AND STATE THROUGH THE NODES BELOW: 
+            #run session and state through each category module
             state = run_site_business_info(state, session)
             state = run_legal_and_privacy(state, session)
-            state = run_language_and_location(state,session)
+            state = run_language_and_location(state, session)
             state = run_functionality_and_access(state, session)
             state = run_accessibility_and_automation(state, session)
-            #node6
 
             return state
-        
 
-        finally: 
+        finally:
             browser.close()
-
-
-
-
-
