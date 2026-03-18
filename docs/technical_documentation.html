@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Website Compliance Evaluator &mdash; Technical Documentation</title>
+    <style>
+        :root {
+            --rpm-blue: #003366;
+            --rpm-light: #e8f0fe;
+            --pass: #1b7f3b;
+            --fail: #c62828;
+            --review: #e68a00;
+            --border: #d0d7de;
+            --bg: #ffffff;
+            --text: #1f2328;
+            --code-bg: #f6f8fa;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            line-height: 1.6;
+            color: var(--text);
+            max-width: 1060px;
+            margin: 0 auto;
+            padding: 2rem 1.5rem;
+            background: var(--bg);
+        }
+        h1 { color: var(--rpm-blue); font-size: 2rem; margin-bottom: 0.5rem; border-bottom: 3px solid var(--rpm-blue); padding-bottom: 0.5rem; }
+        h2 { color: var(--rpm-blue); font-size: 1.5rem; margin-top: 2.5rem; margin-bottom: 0.75rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; }
+        h3 { color: var(--rpm-blue); font-size: 1.15rem; margin-top: 1.5rem; margin-bottom: 0.5rem; }
+        h4 { color: #34495e; font-size: 1rem; margin-top: 1rem; margin-bottom: 0.4rem; }
+        p { margin-bottom: 1rem; }
+        ul, ol { margin-bottom: 1rem; padding-left: 1.5rem; }
+        li { margin-bottom: 0.35rem; }
+        code { background: var(--code-bg); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.88rem; font-family: "Cascadia Code", "Fira Code", Consolas, monospace; }
+        pre { background: var(--code-bg); padding: 1rem; border-radius: 6px; overflow-x: auto; margin-bottom: 1rem; font-size: 0.82rem; line-height: 1.5; }
+        pre code { background: none; padding: 0; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem; font-size: 0.88rem; }
+        th { background: var(--rpm-blue); color: #fff; text-align: left; padding: 0.5rem 0.7rem; }
+        td { border: 1px solid var(--border); padding: 0.45rem 0.7rem; vertical-align: top; }
+        tr:nth-child(even) { background: var(--rpm-light); }
+        .callout { background: var(--rpm-light); border-left: 4px solid var(--rpm-blue); padding: 0.8rem 1rem; border-radius: 0 6px 6px 0; margin-bottom: 1.5rem; }
+        .callout-warn { background: #fff8e1; border-left-color: var(--review); }
+        .callout-danger { background: #fce4ec; border-left-color: var(--fail); }
+        .toc { background: var(--code-bg); padding: 1.2rem 1.5rem; border-radius: 6px; margin-bottom: 2rem; }
+        .toc h3 { margin-top: 0; }
+        .toc ol { margin-bottom: 0; }
+        .toc a { text-decoration: none; color: var(--rpm-blue); }
+        .toc a:hover { text-decoration: underline; }
+        a { color: var(--rpm-blue); }
+        .subtitle { color: #586069; font-size: 1.1rem; margin-bottom: 2rem; }
+        .footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border); color: #586069; font-size: 0.85rem; }
+        .arch-box { display: inline-block; background: var(--rpm-blue); color: #fff; padding: 0.3rem 0.7rem; border-radius: 4px; font-size: 0.85rem; margin: 0.15rem; }
+        .arch-arrow { display: inline-block; color: var(--rpm-blue); font-size: 1.2rem; margin: 0 0.3rem; vertical-align: middle; }
+        .flow-diagram { background: var(--code-bg); padding: 1.5rem; border-radius: 6px; margin-bottom: 1.5rem; text-align: center; line-height: 2.2; }
+    </style>
+</head>
+<body>
+
+<h1>Website Compliance Evaluator</h1>
+<p class="subtitle">Technical Documentation &mdash; Architecture, Deployment, and Developer Reference</p>
+
+<div class="toc">
+    <h3>Table of Contents</h3>
+    <ol>
+        <li><a href="#architecture">Architecture Overview</a></li>
+        <li><a href="#project-structure">Project Structure</a></li>
+        <li><a href="#data-flow">Data Flow</a></li>
+        <li><a href="#modules">Module Reference</a></li>
+        <li><a href="#data-models">Data Models</a></li>
+        <li><a href="#azure-deployment">Azure Deployment</a></li>
+        <li><a href="#configuration">Configuration &amp; Environment Variables</a></li>
+        <li><a href="#docker">Docker Build &amp; Image</a></li>
+        <li><a href="#blob-storage">Blob Storage Integration</a></li>
+        <li><a href="#report-generation">Report Generation Pipeline</a></li>
+        <li><a href="#retry-logic">Retry &amp; Fallback Logic</a></li>
+        <li><a href="#detection-methods">Detection Methods &amp; Platforms</a></li>
+        <li><a href="#local-dev">Local Development</a></li>
+        <li><a href="#updating-domains">Updating the Domain List</a></li>
+        <li><a href="#troubleshooting">Troubleshooting</a></li>
+        <li><a href="#security">Security Considerations</a></li>
+    </ol>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="architecture">1. Architecture Overview</h2>
+
+<div class="flow-diagram">
+    <span class="arch-box">Azure Timer Trigger</span>
+    <span class="arch-arrow">&rarr;</span>
+    <span class="arch-box">function_app.py</span>
+    <span class="arch-arrow">&rarr;</span>
+    <span class="arch-box">main.py</span>
+    <span class="arch-arrow">&rarr;</span>
+    <span class="arch-box">ThreadPoolExecutor (5 workers)</span>
+    <br>
+    <span class="arch-arrow">&darr;</span><br>
+    <span class="arch-box">orchestrator.py</span>
+    <span class="arch-arrow">&rarr;</span>
+    <span class="arch-box">Playwright/Chromium</span>
+    <span class="arch-arrow">&rarr;</span>
+    <span class="arch-box">5 Check Modules</span>
+    <br>
+    <span class="arch-arrow">&darr;</span><br>
+    <span class="arch-box">CSV Evidence</span>
+    <span class="arch-arrow">+</span>
+    <span class="arch-box">Azure OpenAI &rarr; PDF Report</span>
+    <span class="arch-arrow">&rarr;</span>
+    <span class="arch-box">Azure Blob Storage</span>
+</div>
+
+<p><strong>Technology Stack:</strong></p>
+<table>
+    <tr><th>Component</th><th>Technology</th><th>Version</th></tr>
+    <tr><td>Runtime</td><td>Python</td><td>3.11</td></tr>
+    <tr><td>Browser Automation</td><td>Playwright (Chromium)</td><td>Latest</td></tr>
+    <tr><td>Data Validation</td><td>Pydantic</td><td>v2</td></tr>
+    <tr><td>PDF Generation</td><td>fpdf2</td><td>Latest</td></tr>
+    <tr><td>AI Analysis</td><td>Azure OpenAI (GPT-4o)</td><td>2025-01-01-preview</td></tr>
+    <tr><td>Hosting</td><td>Azure Container App (Function)</td><td>Runtime 4.x</td></tr>
+    <tr><td>Storage</td><td>Azure Blob Storage</td><td>v12 SDK</td></tr>
+    <tr><td>Container</td><td>Docker (Azure Functions Python 3.11 base)</td><td>4-python3.11</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="project-structure">2. Project Structure</h2>
+<pre><code>WebsiteComplianceEvaluator/
+├── main.py                          # entry point: scan orchestration, CSV/PDF output
+├── orchestrator.py                  # per-domain scanning: browser, retries, module dispatch
+├── report_generator.py              # 3-step PDF pipeline: format → LLM → render
+├── blob_storage.py                  # Azure Blob Storage upload helper
+├── function_app.py                  # Azure Function timer trigger
+├── probe_apps.py                    # standalone app-store link probe (not in main flow)
+├── compare_outputs.py               # output comparison utility (stub)
+├── requirements.txt                 # Python dependencies (13 packages)
+├── Dockerfile                       # Docker image definition
+├── host.json                        # Azure Functions runtime config
+├── .dockerignore                    # Docker build exclusions
+├── .env                             # local environment variables (not deployed)
+│
+├── InformationCategories/           # 5 compliance check modules
+│   ├── __init__.py
+│   ├── site_and_business_info.py    # WHOIS, TLD, account, group mapping
+│   ├── legal_and_privacy.py         # cookie banners, policies, opt-in
+│   ├── language_and_location.py     # translation widgets, hreflang
+│   ├── functionality_and_access.py  # contact, social, e-commerce, app links
+│   └── accessibility_and_automation.py  # a11y widgets, chatbots, AI disclosure
+│
+├── models/                          # data models
+│   ├── __init__.py
+│   ├── sitestate.py                 # SiteState Pydantic model (~24 fields)
+│   └── session.py                   # Playwright browser session holder
+│
+├── ComplianceData/                  # input data and Excel I/O
+│   ├── __init__.py
+│   ├── populate_websites_checklist.py  # Excel read/write + RPM group mapping
+│   ├── Blank_Websites_check 2024.xlsx  # input domain list (~125 domains)
+│   └── *.csv                        # historical scan results
+│
+├── data/
+│   ├── evidence/                    # output CSV files (timestamped)
+│   └── reports/                     # output PDF files (timestamped)
+│
+├── docs/                            # documentation
+│   ├── user_guide.html
+│   └── technical_documentation.html
+│
+└── tests/                           # exploratory test scripts
+    ├── redirect_url_test.py
+    └── test_country.py</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="data-flow">3. Data Flow</h2>
+
+<h3>3.1 Input</h3>
+<p>
+    The scanner reads domain names from <code>ComplianceData/Blank_Websites_check 2024.xlsx</code>.
+    It extracts the "Domain Name" column, which contains ~125 entries in formats such as:
+</p>
+<pre><code>www.rpminc.com
+carboline.id
+alphakem.au (new: alphakem.com.au)
+carboline.sg (Carboline Singapore uses carboline.com)
+fast-acryl.hk (Vandex.com)</code></pre>
+<p>Parenthetical annotations are parsed by the orchestrator for fallback URL extraction.</p>
+
+<h3>3.2 Processing</h3>
+<ol>
+    <li><code>main.py</code> reads the Excel file and submits domains to a <code>ThreadPoolExecutor</code> with 5 workers</li>
+    <li>Each worker calls <code>orchestrator.run_domain(domain_name)</code></li>
+    <li>The orchestrator launches a Playwright Chromium instance per domain</li>
+    <li>Five compliance modules run sequentially on each page, filling a <code>SiteState</code> object</li>
+    <li>Results are collected and ordered by original index</li>
+</ol>
+
+<h3>3.3 Output</h3>
+<ol>
+    <li><strong>Excel update:</strong> <code>ComplianceData/blank_websites_checklist.xlsx</code> (appended)</li>
+    <li><strong>CSV evidence:</strong> <code>data/evidence/compliance_evidence_{timestamp}.csv</code></li>
+    <li><strong>PDF report:</strong> <code>data/reports/compliance_report_{timestamp}.pdf</code></li>
+    <li><strong>Blob upload:</strong> Both CSV and PDF uploaded to <code>websitecompliancedata</code> container</li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="modules">4. Module Reference</h2>
+
+<h3>4.1 main.py</h3>
+<table>
+    <tr><th>Function</th><th>Signature</th><th>Description</th></tr>
+    <tr><td><code>retrieve_data</code></td><td><code>(filename: str) &rarr; DataFrame</code></td><td>Reads Excel input file, extracts "Domain Name" column</td></tr>
+    <tr><td><code>process_domain</code></td><td><code>(idx_domain: tuple) &rarr; tuple</code></td><td>Wrapper: normalizes domain, calls <code>run_domain()</code>, handles errors</td></tr>
+    <tr><td><code>main</code></td><td><code>() &rarr; None</code></td><td>Entry point: orchestrates parallel scan, generates CSV + PDF, uploads to blob</td></tr>
+</table>
+<p><strong>Configuration:</strong> <code>MAX_WORKERS = 5</code> (concurrent scanner threads)</p>
+
+<h3>4.2 orchestrator.py</h3>
+<table>
+    <tr><th>Function</th><th>Signature</th><th>Description</th></tr>
+    <tr><td><code>run_domain</code></td><td><code>(domain_name: str) &rarr; SiteState</code></td><td>Main orchestrator: launches browser, navigates with retries, runs all 5 modules</td></tr>
+    <tr><td><code>normalize_domain</code></td><td><code>(raw: str) &rarr; str</code></td><td>Cleans domain string, prepends https:// if missing</td></tr>
+    <tr><td><code>_extract_fallback</code></td><td><code>(raw: str) &rarr; str | None</code></td><td>Extracts fallback URL from parenthetical annotations</td></tr>
+    <tr><td><code>_try_goto</code></td><td><code>(page, url, timeout) &rarr; Response</code></td><td>4-step retry: original &rarr; www &rarr; http &rarr; http+www</td></tr>
+    <tr><td><code>_bare_host</code></td><td><code>(url: str) &rarr; str</code></td><td>Strips scheme, www., path for redirect comparison</td></tr>
+</table>
+
+<h3>4.3 InformationCategories Modules</h3>
+
+<h4>site_and_business_info.py</h4>
+<table>
+    <tr><th>Function</th><th>Description</th></tr>
+    <tr><td><code>run_site_business_info(state, session)</code></td><td>Entry point: fills site_operational, registration, account, domain, country, group</td></tr>
+    <tr><td><code>site_active()</code></td><td>Checks HTTP status &lt; 400</td></tr>
+    <tr><td><code>registration_check(domain)</code></td><td>WHOIS lookup with RDAP fallback for registration date</td></tr>
+    <tr><td><code>tld_country(host)</code></td><td>Extracts country from TLD; generic TLDs fall back to WHOIS registrant country</td></tr>
+    <tr><td><code>group_for_account(account)</code></td><td>Maps brand to RPM group (CPG/PCG/Consumer) with substring and keyword matching</td></tr>
+</table>
+
+<h4>legal_and_privacy.py</h4>
+<table>
+    <tr><th>Function</th><th>Description</th></tr>
+    <tr><td><code>run_legal_and_privacy(state, session)</code></td><td>Entry point: fills all 6 legal/privacy fields</td></tr>
+    <tr><td><code>detect_cookie_banner_on_loaded_page()</code></td><td>Checks for CMP widgets: OneTrust, Cookiebot, Didomi, TrustArc, Quantcast, generic</td></tr>
+    <tr><td><code>detect_banner_links_to_privacy_policy()</code></td><td>Scans banner/page for privacy policy links (multi-language keywords)</td></tr>
+    <tr><td><code>detect_banner_links_to_cookie_policy()</code></td><td>Scans for cookie-specific policy links</td></tr>
+    <tr><td><code>detect_terms_of_use()</code></td><td>Scans for terms of use/service links</td></tr>
+    <tr><td><code>detect_privacy_policy_opt_in()</code></td><td>Detects opt-in/out buttons for data preferences</td></tr>
+    <tr><td><code>detect_marketing_opt_in_tick_box()</code></td><td>Detects marketing/newsletter subscription checkboxes</td></tr>
+</table>
+
+<h4>language_and_location.py</h4>
+<table>
+    <tr><th>Function</th><th>Description</th></tr>
+    <tr><td><code>run_language_and_location(state, session)</code></td><td>Entry point: fills 3 translation fields</td></tr>
+    <tr><td><code>site_language_translatable()</code></td><td>Checks homepage for translation widgets, hreflang tags, language switchers</td></tr>
+    <tr><td><code>_subpage_translatable(link_kw, href_pat)</code></td><td>Navigates to terms/privacy pages and checks if they are also translatable</td></tr>
+    <tr><td><code>_page_is_translatable(html)</code></td><td>Core detection: widgets + hreflang + CSS selectors + URL patterns</td></tr>
+</table>
+
+<h4>functionality_and_access.py</h4>
+<table>
+    <tr><th>Function</th><th>Description</th></tr>
+    <tr><td><code>run_functionality_and_access(state, session)</code></td><td>Entry point: fills contact, social, app, purchase fields</td></tr>
+    <tr><td><code>LinkDetector(session, keywords, validators)</code></td><td>Reusable class: finds matching link &rarr; navigates &rarr; validates page content</td></tr>
+    <tr><td><code>has_contact_form(html)</code></td><td>Detects &lt;form&gt; with strong/weak contact markers</td></tr>
+    <tr><td><code>has_social_links(html)</code></td><td>Regex for Facebook, Instagram, LinkedIn, YouTube, Twitter, TikTok, etc.</td></tr>
+    <tr><td><code>has_app_store_links(html)</code></td><td>Regex for apps.apple.com and play.google.com/store/apps</td></tr>
+    <tr><td><code>has_purchase_flow(html)</code></td><td>Detects commerce platforms (Shopify, WooCommerce, etc.) or price + cart signals</td></tr>
+</table>
+
+<h4>accessibility_and_automation.py</h4>
+<table>
+    <tr><th>Function</th><th>Description</th></tr>
+    <tr><td><code>run_accessibility_and_automation(state, session)</code></td><td>Entry point: fills disability_widget, chatbot_presence, chatbot_disclosure</td></tr>
+    <tr><td><code>detect_disability_widget()</code></td><td>Checks for UserWay, AccessiBe, AudioEye, EqualWeb, Recite Me, and others</td></tr>
+    <tr><td><code>detect_chatbot()</code></td><td>Checks for 20+ chat platforms via HTML signatures, JS globals, CSS selectors</td></tr>
+    <tr><td><code>detect_chatbot_disclosure()</code></td><td>Opens chat panel and scans for AI/bot disclosure text (CA SB 1001)</td></tr>
+</table>
+
+<h3>4.4 report_generator.py</h3>
+<table>
+    <tr><th>Function</th><th>Description</th></tr>
+    <tr><td><code>generate_report(states, output_dir, run_id)</code></td><td>Orchestrates 3-step pipeline: format &rarr; LLM &rarr; PDF</td></tr>
+    <tr><td><code>format_all_scan_data(states)</code></td><td>Builds text summary with aggregate stats + per-site data for LLM prompt</td></tr>
+    <tr><td><code>call_llm(states, max_retries)</code></td><td>Calls Azure OpenAI, parses JSON response into PortfolioReport; retries on parse failure</td></tr>
+    <tr><td><code>render_pdf(report, states, filepath)</code></td><td>Generates styled PDF with title page, narrative sections, weaknesses, appendix</td></tr>
+</table>
+
+<h3>4.5 blob_storage.py</h3>
+<table>
+    <tr><th>Function</th><th>Description</th></tr>
+    <tr><td><code>upload_file(local_path, blob_folder)</code></td><td>Uploads a file to Azure Blob Storage; auto-creates container if missing</td></tr>
+    <tr><td><code>_get_blob_service_client()</code></td><td>Returns BlobServiceClient from connection string; returns None if env var not set</td></tr>
+</table>
+
+<h3>4.6 function_app.py</h3>
+<table>
+    <tr><th>Function</th><th>Description</th></tr>
+    <tr><td><code>compliance_scan_trigger(timer)</code></td><td>Timer-triggered Azure Function; imports and calls <code>main()</code></td></tr>
+</table>
+<p><strong>CRON:</strong> <code>0 0 6 1 * *</code> (1st of month, 6:00 AM UTC)</p>
+
+<!-- ============================================================ -->
+<h2 id="data-models">5. Data Models</h2>
+
+<h3>5.1 SiteState (models/sitestate.py)</h3>
+<p>Pydantic <code>BaseModel</code> with ~24 fields representing all compliance signals collected for one website:</p>
+<pre><code>class SiteState(BaseModel):
+    # domain & business info
+    domain_name: Optional[str] = None       # raw domain with annotations
+    account: Optional[str] = None           # brand/account name
+    group: Optional[str] = None             # RPM group (CPG/PCG/Consumer)
+    registration: Optional[str] = None      # WHOIS registration date (YYYY-MM-DD)
+    domain: Optional[str] = None            # registrable domain
+    country: Optional[str] = None           # TLD country code
+
+    # site access
+    site_operational: Optional[bool] = None
+    first_cookies: Optional[list[str]] = None
+    any_site_redirection: Optional[str] = None
+
+    # language & translation
+    site_language_translatable: Optional[bool] = None
+    terms_language_translatable: Optional[bool] = None
+    policies_language_translatable: Optional[bool] = None
+
+    # legal & privacy
+    cookie_banner_popup: Optional[bool] = None
+    cookie_policy_compliance: Optional[bool] = None
+    privacy_policy_compliance: Optional[bool] = None
+    terms_of_use_compliance: Optional[bool] = None
+    privacy_policy_opt_in: Optional[bool] = None
+    marketing_opt_in_tick_box: Optional[bool] = None
+
+    # accessibility & automation
+    disability_widget: Optional[bool] = None
+    chatbot_presence: Optional[bool] = None
+    chatbot_disclosure: Optional[bool] = None
+
+    # functionality & engagement
+    online_purchase: Optional[bool] = None
+    contact_us_page: Optional[bool] = None
+    social_media_links: Optional[bool] = None
+    mobile_app_download_link: Optional[bool] = None</code></pre>
+
+<h3>5.2 Session (models/session.py)</h3>
+<p>Lightweight holder for Playwright browser session, passed to all compliance modules:</p>
+<pre><code>class Session:
+    browser          # Playwright browser instance
+    context          # browser context (isolated cookies/storage)
+    page             # current page
+    base_url         # starting URL (updated on redirect)
+    initial_status   # HTTP status from first response</code></pre>
+
+<h3>5.3 PortfolioReport (report_generator.py)</h3>
+<p>Pydantic model for the LLM-generated report structure:</p>
+<pre><code>class PortfolioReport(BaseModel):
+    executive_summary: str
+    overall_posture: ReportSection        # status + narrative
+    cookie_and_consent: ReportSection
+    legal_pages: ReportSection
+    language_and_accessibility: ReportSection
+    user_engagement: ReportSection
+    common_weaknesses: List[CommonWeakness]  # top 3-5 issues
+    recommendations: List[str]               # actionable steps
+
+class ReportSection(BaseModel):
+    status: Status  # "Pass" | "Fail" | "Needs Review"
+    narrative: str  # 2-4 sentence paragraph
+
+class CommonWeakness(BaseModel):
+    weakness: str               # short title
+    affected_sites: List[str]   # domain names
+    detail: str                 # explanation</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="azure-deployment">6. Azure Deployment</h2>
+
+<h3>6.1 Azure Resources</h3>
+<table>
+    <tr><th>Resource</th><th>Name</th><th>Type</th></tr>
+    <tr><td>Container App (Function)</td><td><code>compliance-scanner-func</code></td><td>Microsoft.App/containerApps</td></tr>
+    <tr><td>Container Registry</td><td><code>compliancescanneracr</code></td><td>Azure Container Registry</td></tr>
+    <tr><td>Storage Account</td><td>(in rpm-ai-test)</td><td>Azure Storage (Blob)</td></tr>
+    <tr><td>Managed Environment</td><td><code>managedEnvironment-rpmaitest-b3b9</code></td><td>Container Apps Environment</td></tr>
+</table>
+
+<h3>6.2 Resource Configuration</h3>
+<table>
+    <tr><th>Setting</th><th>Value</th></tr>
+    <tr><td>Region</td><td>East US 2</td></tr>
+    <tr><td>Resource Group</td><td><code>rpm-ai-test</code></td></tr>
+    <tr><td>Subscription</td><td>RPM - AI - Test</td></tr>
+    <tr><td>CPU</td><td>2 cores</td></tr>
+    <tr><td>Memory</td><td>4 Gi</td></tr>
+    <tr><td>Max Replicas</td><td>1</td></tr>
+    <tr><td>Min Replicas</td><td>0 (scale to zero when idle)</td></tr>
+    <tr><td>Workload Profile</td><td>Consumption</td></tr>
+    <tr><td>Function Timeout</td><td>4 hours</td></tr>
+    <tr><td>ACR Authentication</td><td>Secrets (admin username/password)</td></tr>
+</table>
+
+<h3>6.3 Deployment Workflow</h3>
+<ol>
+    <li>Make code changes locally</li>
+    <li>Build Docker image:
+        <pre><code>docker build -t compliancescanneracr.azurecr.io/compliance-scanner:latest .</code></pre>
+    </li>
+    <li>Push to ACR:
+        <pre><code>docker push compliancescanneracr.azurecr.io/compliance-scanner:latest</code></pre>
+    </li>
+    <li>Create new revision (via Azure CLI or Portal):
+        <pre><code>az containerapp update --name compliance-scanner-func --resource-group rpm-ai-test --image compliancescanneracr.azurecr.io/compliance-scanner:latest</code></pre>
+    </li>
+</ol>
+
+<div class="callout callout-warn">
+    <strong>ACR login required before push:</strong><br>
+    <code>az acr login --name compliancescanneracr</code> or <code>docker login compliancescanneracr.azurecr.io</code>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="configuration">7. Configuration &amp; Environment Variables</h2>
+
+<h3>7.1 Required Environment Variables</h3>
+<table>
+    <tr><th>Variable</th><th>Description</th><th>Example</th></tr>
+    <tr><td><code>AZURE_OPENAI_ENDPOINT</code></td><td>Azure OpenAI service endpoint</td><td><code>https://websitecompliance.cognitiveservices.azure.com/</code></td></tr>
+    <tr><td><code>AZURE_OPENAI_API_KEY</code></td><td>Azure OpenAI API key</td><td>(secret)</td></tr>
+    <tr><td><code>AZURE_OPENAI_DEPLOYMENT</code></td><td>GPT model deployment name</td><td><code>gpt-4o</code></td></tr>
+    <tr><td><code>AZURE_OPENAI_API_VERSION</code></td><td>OpenAI API version</td><td><code>2025-01-01-preview</code></td></tr>
+    <tr><td><code>AZURE_STORAGE_CONNECTION_STRING</code></td><td>Azure Storage connection string for blob uploads</td><td>(secret)</td></tr>
+    <tr><td><code>AzureWebJobsStorage</code></td><td>Azure Functions internal storage (timer state)</td><td>(same storage connection string)</td></tr>
+</table>
+
+<h3>7.2 Optional Environment Variables</h3>
+<table>
+    <tr><th>Variable</th><th>Default</th><th>Description</th></tr>
+    <tr><td><code>AZURE_BLOB_CONTAINER</code></td><td><code>websitecompliancedata</code></td><td>Blob container name for uploads</td></tr>
+</table>
+
+<h3>7.3 Local Development (.env)</h3>
+<p>For local runs, create a <code>.env</code> file in the project root with the required variables. The scanner uses <code>python-dotenv</code> to load them. Blob upload is silently skipped if <code>AZURE_STORAGE_CONNECTION_STRING</code> is not set.</p>
+
+<h3>7.4 Application Constants</h3>
+<table>
+    <tr><th>Constant</th><th>Location</th><th>Value</th><th>Description</th></tr>
+    <tr><td><code>MAX_WORKERS</code></td><td>main.py</td><td>5</td><td>Max concurrent scanning threads</td></tr>
+    <tr><td>Navigation timeout</td><td>orchestrator.py</td><td>30,000 ms</td><td>Page load timeout per retry attempt</td></tr>
+    <tr><td>Link detection timeout</td><td>functionality_and_access.py</td><td>8,000 ms</td><td>Subpage navigation timeout</td></tr>
+    <tr><td>LLM temperature</td><td>report_generator.py</td><td>0.2</td><td>Azure OpenAI response randomness</td></tr>
+    <tr><td>LLM max tokens</td><td>report_generator.py</td><td>3,000</td><td>Max response length</td></tr>
+    <tr><td>LLM max retries</td><td>report_generator.py</td><td>2</td><td>Retries on JSON parse failure</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="docker">8. Docker Build &amp; Image</h2>
+
+<h3>8.1 Dockerfile</h3>
+<pre><code>FROM mcr.microsoft.com/azure-functions/python:4-python3.11
+
+# chromium system dependencies
+RUN apt-get update &amp;&amp; apt-get install -y --no-install-recommends \
+    libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+    libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libgbm1 \
+    libpango-1.0-0 libcairo2 libasound2 libxshmfence1 \
+    &amp;&amp; rm -rf /var/lib/apt/lists/*
+
+ENV AzureWebJobsScriptRoot=/home/site/wwwroot \
+    AzureFunctionsJobHost__Logging__Console__IsEnabled=true
+
+COPY . /home/site/wwwroot
+WORKDIR /home/site/wwwroot
+
+RUN pip install --no-cache-dir -r requirements.txt \
+    &amp;&amp; playwright install --with-deps chromium</code></pre>
+
+<h3>8.2 .dockerignore</h3>
+<p>Excludes from the Docker build context:</p>
+<pre><code>.venv/          # local Python virtual environment
+__pycache__/    # Python bytecode cache
+.git/           # version control
+.env            # local secrets
+data/           # local output data
+screenshots/    # debug screenshots
+prototyping/    # experimental code
+example_output/ # reference files
+tests/          # test scripts
+*.md            # documentation</code></pre>
+
+<h3>8.3 Estimated Image Size</h3>
+<p>Approximately 1.5&ndash;2 GB due to the Azure Functions base image + Chromium browser + Python dependencies.</p>
+
+<!-- ============================================================ -->
+<h2 id="blob-storage">9. Blob Storage Integration</h2>
+
+<h3>9.1 Container Structure</h3>
+<pre><code>websitecompliancedata/
+├── evidence/
+│   ├── compliance_evidence_2026-03-17_105228.csv
+│   ├── compliance_evidence_2026-03-18_150212.csv
+│   └── ...
+└── reports/
+    ├── compliance_report_2026-03-17_105228.pdf
+    ├── compliance_report_2026-03-18_150212.pdf
+    └── ...</code></pre>
+
+<h3>9.2 Upload Logic</h3>
+<ul>
+    <li>Reads <code>AZURE_STORAGE_CONNECTION_STRING</code> from environment</li>
+    <li>Silently skips upload if the variable is not set (local dev friendly)</li>
+    <li>Auto-creates the <code>websitecompliancedata</code> container if it does not exist</li>
+    <li>Blob path: <code>{folder}/{filename}</code> (e.g., <code>evidence/compliance_evidence_2026-03-18_150212.csv</code>)</li>
+    <li>Overwrites existing blobs with the same name</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="report-generation">10. Report Generation Pipeline</h2>
+
+<h3>Step 1: Format Scan Data</h3>
+<p><code>format_all_scan_data(states)</code> generates a text summary including:</p>
+<ul>
+    <li>Total sites scanned</li>
+    <li>Aggregate statistics (e.g., "Sites operational: 120/125 (96%)")</li>
+    <li>Per-site data block (domain, country, each compliance field)</li>
+</ul>
+
+<h3>Step 2: Call Azure OpenAI</h3>
+<p><code>call_llm(states)</code> sends the formatted data to GPT-4o with:</p>
+<ul>
+    <li><strong>System prompt:</strong> instructs the model to write portfolio-level compliance analysis for RPM legal/privacy team</li>
+    <li><strong>Temperature:</strong> 0.2 (deterministic)</li>
+    <li><strong>Output format:</strong> JSON matching the <code>PortfolioReport</code> Pydantic schema</li>
+    <li><strong>Retry logic:</strong> up to 3 attempts; cleans JSON (strips markdown fences, fixes trailing commas, escapes newlines)</li>
+</ul>
+
+<h3>Step 3: Render PDF</h3>
+<p><code>render_pdf(report, states, filepath)</code> creates a styled PDF with:</p>
+<ul>
+    <li>Title page with scan date and site count</li>
+    <li>Executive summary</li>
+    <li>5 analysis sections with color-coded status badges (Pass=green, Fail=red, Needs Review=orange)</li>
+    <li>Common weaknesses table</li>
+    <li>Numbered recommendations</li>
+    <li>Appendix with per-site scan results tables</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="retry-logic">11. Retry &amp; Fallback Logic</h2>
+
+<h3>11.1 Domain Navigation (<code>_try_goto</code>)</h3>
+<p>Four-step retry sequence for each domain:</p>
+<table>
+    <tr><th>Attempt</th><th>URL Pattern</th><th>Example</th></tr>
+    <tr><td>1</td><td><code>https://{domain}</code></td><td><code>https://fast-acryl.hk</code></td></tr>
+    <tr><td>2</td><td><code>https://www.{domain}</code></td><td><code>https://www.fast-acryl.hk</code></td></tr>
+    <tr><td>3</td><td><code>http://{domain}</code></td><td><code>http://fast-acryl.hk</code></td></tr>
+    <tr><td>4</td><td><code>http://www.{domain}</code></td><td><code>http://www.fast-acryl.hk</code></td></tr>
+</table>
+
+<h3>11.2 Fallback URL Extraction</h3>
+<p>If all 4 attempts fail, the orchestrator checks for a fallback URL in the domain's parenthetical annotation:</p>
+<pre><code>fast-acryl.hk (Vandex.com)         → fallback: https://Vandex.com
+alphakem.au (new: alphakem.com.au)  → fallback: https://alphakem.com.au
+carboline.in (new: carbolineindia.com) → fallback: https://carbolineindia.com</code></pre>
+
+<h3>11.3 Error Handling</h3>
+<ul>
+    <li>If both primary and fallback navigation fail, a <code>SiteState</code> is returned with <code>site_operational=False</code> and all other fields as <code>None</code></li>
+    <li>Individual module exceptions are caught silently&mdash;the state retains whatever values were filled before the error</li>
+    <li>The Playwright browser is always closed in a <code>finally</code> block</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="detection-methods">12. Detection Methods &amp; Platforms</h2>
+
+<h3>12.1 Consent Management Platforms (Cookie Banners)</h3>
+<p>Detected by CSS selectors and HTML signatures:</p>
+<ul>
+    <li>OneTrust (<code>#onetrust-banner-sdk</code>)</li>
+    <li>Cookiebot (<code>#CybotCookiebotDialog</code>)</li>
+    <li>Didomi (<code>#didomi-host</code>)</li>
+    <li>TrustArc (<code>#truste-consent-modal</code>)</li>
+    <li>Quantcast (<code>#qc-cmp2-container</code>)</li>
+    <li>Generic cookie banners (text matching: "accept cookies", dialog elements)</li>
+</ul>
+
+<h3>12.2 Translation Widgets</h3>
+<ul>
+    <li>Google Translate (<code>translate.google.com</code>, <code>translate.googleapis.com</code>)</li>
+    <li>Weglot (<code>cdn.weglot.com</code>)</li>
+    <li>WPML (<code>wpml-config</code>, <code>.wpml-ls</code>)</li>
+    <li>Polylang (<code>.polylang-switcher</code>)</li>
+    <li>TranslatePress, Transifex, Crowdin, Lokalise, Smartling</li>
+    <li>hreflang <code>&lt;link&gt;</code> tags (count &ge; 2)</li>
+    <li>Language URL patterns (<code>/en/</code>, <code>/fr/</code>, <code>?lang=de</code>, etc.)</li>
+</ul>
+
+<h3>12.3 Accessibility Widgets</h3>
+<ul>
+    <li>UserWay (<code>userway.org</code>, <code>.userway</code>)</li>
+    <li>AccessiBe (<code>accessibe.com</code>, <code>.acsb-trigger</code>)</li>
+    <li>AudioEye (<code>audioeye.com</code>)</li>
+    <li>EqualWeb (<code>equalweb.com</code>)</li>
+    <li>Recite Me (<code>reciteme.com</code>)</li>
+    <li>TruAbilities, Facil-iti, Monsido, SiteImprove</li>
+</ul>
+
+<h3>12.4 Chatbot Platforms</h3>
+<ul>
+    <li>Drift (<code>drift.com</code>, <code>#drift-widget</code>)</li>
+    <li>Intercom (<code>intercom.io</code>, <code>#intercom-container</code>)</li>
+    <li>Zendesk (<code>zendesk.com</code>, <code>zdassets.com</code>)</li>
+    <li>LiveChat (<code>livechatinc.com</code>)</li>
+    <li>Tidio (<code>tidio.co</code>)</li>
+    <li>Freshchat, Crisp, Olark, Tawk.to, Chatlio, HubSpot</li>
+    <li>Plus 10+ additional platforms detected via JS globals and CSS selectors</li>
+</ul>
+
+<h3>12.5 E-Commerce Platforms</h3>
+<ul>
+    <li>Shopify (checkout signals, <code>shopify.com</code>)</li>
+    <li>WooCommerce (<code>woocommerce</code>, <code>wc-</code> classes)</li>
+    <li>BigCommerce (<code>bigcommerce.com</code>)</li>
+    <li>Magento (<code>magento</code>, <code>mage-</code> classes)</li>
+    <li>Generic: price indicators (<code>$</code>, <code>€</code>, <code>£</code>) + add-to-cart buttons</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="local-dev">13. Local Development</h2>
+
+<h3>13.1 Prerequisites</h3>
+<ul>
+    <li>Python 3.11+</li>
+    <li>Playwright Chromium: <code>playwright install chromium</code></li>
+</ul>
+
+<h3>13.2 Setup</h3>
+<pre><code># create virtual environment
+python -m venv .venv
+.venv\Scripts\activate        # Windows
+# source .venv/bin/activate   # Linux/Mac
+
+# install dependencies
+pip install -r requirements.txt
+playwright install chromium
+
+# create .env with required variables
+# (see Configuration section above)</code></pre>
+
+<h3>13.3 Running Locally</h3>
+<pre><code># run the full scan
+python main.py
+
+# output will be saved to:
+#   data/evidence/compliance_evidence_*.csv
+#   data/reports/compliance_report_*.pdf
+# blob upload is skipped if AZURE_STORAGE_CONNECTION_STRING is not set</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="updating-domains">14. Updating the Domain List</h2>
+<ol>
+    <li>Open <code>ComplianceData/Blank_Websites_check 2024.xlsx</code></li>
+    <li>Edit the "Domain Name" column to add, remove, or modify domains</li>
+    <li>Supported formats:
+        <pre><code>www.example.com
+example.com
+https://www.example.com/
+example.au (new: example.com.au)
+example.sg (Company Name uses example.com)</code></pre>
+    </li>
+    <li>Save the Excel file</li>
+    <li>Rebuild and redeploy the Docker image (the Excel file is copied into the image)</li>
+</ol>
+
+<div class="callout callout-warn">
+    <strong>Important:</strong> The domain list is baked into the Docker image at build time. After modifying the Excel file, you must rebuild and push the image, then create a new revision.
+</div>
+
+<!-- ============================================================ -->
+<h2 id="troubleshooting">15. Troubleshooting</h2>
+
+<h3>15.1 Common Issues</h3>
+<table>
+    <tr><th>Issue</th><th>Cause</th><th>Solution</th></tr>
+    <tr>
+        <td>Function not triggering</td>
+        <td>Container scaled to zero between runs; timer state in AzureWebJobsStorage</td>
+        <td>Check AzureWebJobsStorage connection string is set correctly. Check log stream after expected trigger time.</td>
+    </tr>
+    <tr>
+        <td>Chromium crash in container</td>
+        <td>Missing system libraries or insufficient memory</td>
+        <td>Verify Dockerfile installs all Chromium deps. Container needs at least 2 CPU / 4 Gi memory.</td>
+    </tr>
+    <tr>
+        <td>Blob upload fails silently</td>
+        <td>AZURE_STORAGE_CONNECTION_STRING not set or incorrect</td>
+        <td>Check env var in Container App settings. Verify connection string has access to the storage account.</td>
+    </tr>
+    <tr>
+        <td>LLM report generation fails</td>
+        <td>Azure OpenAI rate limit or invalid credentials</td>
+        <td>Check AZURE_OPENAI_* env vars. Verify deployment name matches. Check OpenAI resource quotas.</td>
+    </tr>
+    <tr>
+        <td>Sites showing as non-operational</td>
+        <td>Site blocks headless browsers, temporary downtime, or SSL issues</td>
+        <td>Chromium is configured with <code>ignore_https_errors=True</code>. Check if site requires specific user-agent or geo-location.</td>
+    </tr>
+    <tr>
+        <td>Portal Create button grayed out</td>
+        <td>Azure Portal UI requires changes to enable the button</td>
+        <td>Use Azure CLI: <code>az containerapp update --name compliance-scanner-func --resource-group rpm-ai-test --image ...</code></td>
+    </tr>
+</table>
+
+<h3>15.2 Viewing Logs</h3>
+<ul>
+    <li><strong>Azure Portal:</strong> Container App &rarr; Log stream (real-time)</li>
+    <li><strong>Azure CLI:</strong> <code>az containerapp logs show --name compliance-scanner-func --resource-group rpm-ai-test --follow</code></li>
+</ul>
+
+<h3>15.3 Testing a Manual Run</h3>
+<ol>
+    <li>In <code>function_app.py</code>, change <code>run_on_startup=False</code> to <code>run_on_startup=True</code></li>
+    <li>Rebuild and push the Docker image</li>
+    <li>Create a new revision</li>
+    <li>Watch the log stream for scan progress</li>
+    <li><strong>Remember to flip back to <code>False</code> and redeploy for production</strong></li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="security">16. Security Considerations</h2>
+
+<h3>16.1 Secrets Management</h3>
+<ul>
+    <li>API keys and connection strings are stored as <strong>Azure Container App secrets</strong>, not in code</li>
+    <li>The <code>.env</code> file is excluded from Docker builds via <code>.dockerignore</code></li>
+    <li>ACR authentication uses admin credentials stored as Container App secrets</li>
+</ul>
+
+<h3>16.2 Network Security</h3>
+<ul>
+    <li>SSRF protection: RDAP lookups validate domain characters and use a hardcoded host (<code>rdap.org</code>)</li>
+    <li>The scanner runs outbound-only; no ingress is configured on the Container App</li>
+    <li>HTTPS errors are ignored for scanned sites (necessary for evaluating misconfigured sites)</li>
+</ul>
+
+<h3>16.3 Code Security</h3>
+<ul>
+    <li>All code has been linted with <strong>flake8</strong> (0 issues) and scanned with <strong>Bandit</strong> (only intentional B110/B112 suppressions for silent exception handlers)</li>
+    <li>No user input is accepted at runtime&mdash;domain list is baked into the image</li>
+    <li>Pydantic models validate all data structures</li>
+</ul>
+
+<div class="footer">
+    <p>Website Compliance Evaluator &mdash; Technical Documentation &mdash; RPM International &mdash; Last updated: March 2026</p>
+</div>
+
+</body>
+</html>

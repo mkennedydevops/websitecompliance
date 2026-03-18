@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Website Compliance Evaluator &mdash; User Guide</title>
+    <style>
+        :root {
+            --rpm-blue: #003366;
+            --rpm-light: #e8f0fe;
+            --pass: #1b7f3b;
+            --fail: #c62828;
+            --review: #e68a00;
+            --border: #d0d7de;
+            --bg: #ffffff;
+            --text: #1f2328;
+            --code-bg: #f6f8fa;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            line-height: 1.6;
+            color: var(--text);
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 2rem 1.5rem;
+            background: var(--bg);
+        }
+        h1 { color: var(--rpm-blue); font-size: 2rem; margin-bottom: 0.5rem; border-bottom: 3px solid var(--rpm-blue); padding-bottom: 0.5rem; }
+        h2 { color: var(--rpm-blue); font-size: 1.5rem; margin-top: 2.5rem; margin-bottom: 0.75rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; }
+        h3 { color: var(--rpm-blue); font-size: 1.2rem; margin-top: 1.5rem; margin-bottom: 0.5rem; }
+        p { margin-bottom: 1rem; }
+        ul, ol { margin-bottom: 1rem; padding-left: 1.5rem; }
+        li { margin-bottom: 0.4rem; }
+        code { background: var(--code-bg); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.9rem; }
+        pre { background: var(--code-bg); padding: 1rem; border-radius: 6px; overflow-x: auto; margin-bottom: 1rem; font-size: 0.85rem; line-height: 1.5; }
+        pre code { background: none; padding: 0; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem; font-size: 0.9rem; }
+        th { background: var(--rpm-blue); color: #fff; text-align: left; padding: 0.6rem 0.8rem; }
+        td { border: 1px solid var(--border); padding: 0.5rem 0.8rem; vertical-align: top; }
+        tr:nth-child(even) { background: var(--rpm-light); }
+        .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 4px; font-weight: 600; font-size: 0.8rem; color: #fff; }
+        .badge-pass { background: var(--pass); }
+        .badge-fail { background: var(--fail); }
+        .badge-review { background: var(--review); }
+        .callout { background: var(--rpm-light); border-left: 4px solid var(--rpm-blue); padding: 1rem 1.2rem; border-radius: 0 6px 6px 0; margin-bottom: 1.5rem; }
+        .callout-warn { background: #fff8e1; border-left-color: var(--review); }
+        .toc { background: var(--code-bg); padding: 1.2rem 1.5rem; border-radius: 6px; margin-bottom: 2rem; }
+        .toc h3 { margin-top: 0; }
+        .toc ol { margin-bottom: 0; }
+        .toc a { text-decoration: none; color: var(--rpm-blue); }
+        .toc a:hover { text-decoration: underline; }
+        a { color: var(--rpm-blue); }
+        .subtitle { color: #586069; font-size: 1.1rem; margin-bottom: 2rem; }
+        .footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border); color: #586069; font-size: 0.85rem; }
+    </style>
+</head>
+<body>
+
+<h1>Website Compliance Evaluator</h1>
+<p class="subtitle">User Guide &mdash; RPM International Website Compliance Scanning Tool</p>
+
+<div class="toc">
+    <h3>Table of Contents</h3>
+    <ol>
+        <li><a href="#overview">Overview</a></li>
+        <li><a href="#what-it-does">What It Does</a></li>
+        <li><a href="#compliance-checks">Compliance Checks Explained</a></li>
+        <li><a href="#schedule">Run Schedule</a></li>
+        <li><a href="#outputs">Understanding the Outputs</a></li>
+        <li><a href="#blob-storage">Accessing Results in Azure</a></li>
+        <li><a href="#report">Reading the PDF Report</a></li>
+        <li><a href="#field-reference">Field Reference</a></li>
+        <li><a href="#interpreting">Interpreting Results</a></li>
+        <li><a href="#faq">Frequently Asked Questions</a></li>
+    </ol>
+</div>
+
+<h2 id="overview">1. Overview</h2>
+<p>
+    The Website Compliance Evaluator is an automated tool that scans RPM International's portfolio of ~125 websites
+    to assess their compliance with legal, privacy, accessibility, and user-experience standards.
+    It runs monthly as an Azure Function and produces two deliverables:
+</p>
+<ul>
+    <li><strong>CSV Evidence File</strong> &mdash; raw scan data for every domain, one row per website</li>
+    <li><strong>PDF Compliance Report</strong> &mdash; AI-generated narrative analysis with status ratings, weaknesses, and recommendations</li>
+</ul>
+<p>Both files are automatically uploaded to Azure Blob Storage after each run.</p>
+
+<h2 id="what-it-does">2. What It Does</h2>
+<p>For each of the ~125 domains in the RPM portfolio, the scanner:</p>
+<ol>
+    <li>Opens a headless Chromium browser and navigates to the website</li>
+    <li>Handles redirects, fallback URLs, and retry logic (www prefix, HTTP fallback)</li>
+    <li>Records initial cookies set on first visit</li>
+    <li>Runs <strong>five compliance check modules</strong> against the live page</li>
+    <li>Collects all findings into a structured data record</li>
+</ol>
+<p>Up to 5 websites are scanned concurrently to reduce total run time. A full scan of 125 websites typically completes in approximately 30 minutes.</p>
+
+<h2 id="compliance-checks">3. Compliance Checks Explained</h2>
+
+<h3>3.1 Site &amp; Business Information</h3>
+<table>
+    <tr><th>Check</th><th>What It Looks For</th></tr>
+    <tr><td>Site Operational</td><td>Whether the website responds with a successful HTTP status code (below 400)</td></tr>
+    <tr><td>Domain Registration</td><td>The original registration date of the domain, retrieved via WHOIS or RDAP lookup</td></tr>
+    <tr><td>Account Name</td><td>The brand/account associated with this domain (e.g., "carboline", "rustoleum")</td></tr>
+    <tr><td>RPM Group</td><td>Which RPM business group the brand belongs to: Construction Products Group (CPG), Performance Coatings Group (PCG), or Consumer Group</td></tr>
+    <tr><td>Country</td><td>The country associated with the domain's TLD (e.g., ".au" = Australia, ".id" = Indonesia)</td></tr>
+    <tr><td>Redirect Detection</td><td>Whether the domain redirects to a different domain (e.g., carboline.sg redirects to carboline.com)</td></tr>
+</table>
+
+<h3>3.2 Legal &amp; Privacy Compliance</h3>
+<table>
+    <tr><th>Check</th><th>What It Looks For</th></tr>
+    <tr><td>Cookie Banner</td><td>A visible cookie consent banner or popup (detects OneTrust, Cookiebot, Didomi, TrustArc, Quantcast, and generic banners)</td></tr>
+    <tr><td>Privacy Policy Link</td><td>A clickable link to a privacy policy within the cookie banner or page footer</td></tr>
+    <tr><td>Cookie Policy Link</td><td>A clickable link to a cookie-specific policy page</td></tr>
+    <tr><td>Terms of Use</td><td>A clickable link to a terms of use or terms of service page</td></tr>
+    <tr><td>Privacy Opt-In</td><td>A visible mechanism for users to opt in/out of data collection (manage cookies, privacy preferences)</td></tr>
+    <tr><td>Marketing Opt-In</td><td>A checkbox or form for subscribing to marketing emails or newsletters</td></tr>
+</table>
+
+<h3>3.3 Language &amp; Translation</h3>
+<table>
+    <tr><th>Check</th><th>What It Looks For</th></tr>
+    <tr><td>Site Language Translatable</td><td>Whether the homepage has a translation mechanism (Google Translate, Weglot, WPML, hreflang tags, language switcher)</td></tr>
+    <tr><td>Terms Language Translatable</td><td>Whether the terms of use page is also translatable (if site-wide translation is present)</td></tr>
+    <tr><td>Policies Language Translatable</td><td>Whether privacy/cookie policy pages are also translatable</td></tr>
+</table>
+
+<h3>3.4 Functionality &amp; Engagement</h3>
+<table>
+    <tr><th>Check</th><th>What It Looks For</th></tr>
+    <tr><td>Contact Us Page</td><td>A dedicated contact page with a form, email link (mailto:), or phone number</td></tr>
+    <tr><td>Social Media Links</td><td>Links to social platforms (Facebook, Instagram, LinkedIn, YouTube, Twitter/X, TikTok, etc.)</td></tr>
+    <tr><td>Mobile App Link</td><td>Links to Apple App Store or Google Play Store for a mobile app</td></tr>
+    <tr><td>Online Purchase</td><td>E-commerce functionality (Shopify, WooCommerce, BigCommerce, Magento, or product pricing and cart signals)</td></tr>
+</table>
+
+<h3>3.5 Accessibility &amp; Automation</h3>
+<table>
+    <tr><th>Check</th><th>What It Looks For</th></tr>
+    <tr><td>Disability Widget</td><td>An accessibility/disability widget (UserWay, AccessiBe, AudioEye, EqualWeb, Recite Me, and others)</td></tr>
+    <tr><td>Chatbot Presence</td><td>A chatbot or live chat platform (Drift, Intercom, Zendesk, LiveChat, Tidio, Tawk.to, HubSpot, etc.)</td></tr>
+    <tr><td>Chatbot AI Disclosure</td><td>Whether the chatbot discloses that it is an AI/bot (per California SB 1001 requirements)</td></tr>
+</table>
+
+<h2 id="schedule">4. Run Schedule</h2>
+<div class="callout">
+    <strong>Schedule:</strong> The scanner runs automatically on the <strong>1st of every month at 6:00 AM UTC</strong> (approximately 1:00 AM or 2:00 AM Eastern, depending on daylight saving time).
+</div>
+<p>
+    The scan typically takes 30&ndash;60 minutes to complete. The Azure Function has a 4-hour timeout configured
+    as a safety margin. After completion, the CSV and PDF outputs are automatically uploaded to Azure Blob Storage.
+</p>
+
+<h2 id="outputs">5. Understanding the Outputs</h2>
+
+<h3>5.1 CSV Evidence File</h3>
+<p>
+    The CSV file is the raw scan data&mdash;one row per website, one column per compliance field.
+    It is saved with a timestamp-based filename such as:
+</p>
+<pre><code>compliance_evidence_2026-03-18_150212.csv</code></pre>
+<p>This file can be opened in Excel for filtering, sorting, and analysis. Each row represents one scanned website with all 24 compliance fields populated.</p>
+
+<h3>5.2 PDF Compliance Report</h3>
+<p>
+    The PDF report is generated by Azure OpenAI (GPT-4o) and provides a narrative analysis of the scan results.
+    It is saved with a timestamp-based filename such as:
+</p>
+<pre><code>compliance_report_2026-03-18_150212.pdf</code></pre>
+
+<h2 id="blob-storage">6. Accessing Results in Azure</h2>
+<p>Both output files are uploaded to Azure Blob Storage in the <code>websitecompliancedata</code> container. To access them:</p>
+<ol>
+    <li>Go to the <a href="https://portal.azure.com">Azure Portal</a></li>
+    <li>Navigate to your Storage Account in the <strong>rpm-ai-test</strong> resource group</li>
+    <li>Select <strong>Containers</strong> &rarr; <strong>websitecompliancedata</strong></li>
+    <li>Files are organized in two folders:</li>
+</ol>
+<table>
+    <tr><th>Folder</th><th>Contents</th><th>Example Filename</th></tr>
+    <tr><td><code>evidence/</code></td><td>CSV evidence files (raw scan data)</td><td><code>compliance_evidence_2026-03-18_150212.csv</code></td></tr>
+    <tr><td><code>reports/</code></td><td>PDF compliance reports (AI-generated analysis)</td><td><code>compliance_report_2026-03-18_150212.pdf</code></td></tr>
+</table>
+<p>Click any file to download it, or use the <strong>...</strong> menu to generate a download URL.</p>
+
+<h2 id="report">7. Reading the PDF Report</h2>
+<p>The PDF report contains the following sections:</p>
+
+<h3>7.1 Title Page</h3>
+<p>Shows the scan date, RPM branding, and total number of sites scanned.</p>
+
+<h3>7.2 Executive Summary</h3>
+<p>A brief high-level overview of the portfolio's compliance posture.</p>
+
+<h3>7.3 Analysis Sections</h3>
+<p>Five detailed sections, each with a status rating and narrative:</p>
+<table>
+    <tr><th>Section</th><th>What It Covers</th></tr>
+    <tr><td>Overall Compliance Posture</td><td>General compliance health across all sites</td></tr>
+    <tr><td>Cookie &amp; Consent Compliance</td><td>Cookie banners, consent management, opt-in mechanisms</td></tr>
+    <tr><td>Legal Pages</td><td>Privacy policies, cookie policies, terms of use</td></tr>
+    <tr><td>Language &amp; Accessibility</td><td>Translation support and disability widgets</td></tr>
+    <tr><td>User Engagement</td><td>Contact pages, social media, chatbots, e-commerce</td></tr>
+</table>
+<p>Each section is rated with one of three statuses:</p>
+<ul>
+    <li><span class="badge badge-pass">Pass</span> &mdash; Portfolio meets compliance expectations in this area</li>
+    <li><span class="badge badge-review">Needs Review</span> &mdash; Some sites meet standards but gaps exist</li>
+    <li><span class="badge badge-fail">Fail</span> &mdash; Significant compliance gaps requiring attention</li>
+</ul>
+
+<h3>7.4 Common Weaknesses</h3>
+<p>Lists the top 3&ndash;5 issues found across the portfolio, naming specific affected domains.</p>
+
+<h3>7.5 Recommendations</h3>
+<p>Numbered, actionable steps for improving portfolio compliance.</p>
+
+<h3>7.6 Appendix: Per-Site Scan Results</h3>
+<p>A table for every scanned website showing individual check results (Yes/No for each compliance field).</p>
+
+<h2 id="field-reference">8. Field Reference</h2>
+<p>Complete list of fields in the CSV evidence file:</p>
+<table>
+    <tr><th>Field</th><th>Type</th><th>Description</th></tr>
+    <tr><td><code>domain_name</code></td><td>Text</td><td>Domain as listed in the input file, with annotations (e.g., "carboline.sg (uses carboline.com)")</td></tr>
+    <tr><td><code>account</code></td><td>Text</td><td>Brand/account name extracted from the domain</td></tr>
+    <tr><td><code>group</code></td><td>Text</td><td>RPM business group (CPG, PCG, or Consumer)</td></tr>
+    <tr><td><code>registration</code></td><td>Date</td><td>Domain registration date (YYYY-MM-DD) from WHOIS/RDAP</td></tr>
+    <tr><td><code>domain</code></td><td>Text</td><td>Registrable domain only (e.g., "carboline.com")</td></tr>
+    <tr><td><code>country</code></td><td>Text</td><td>Country code from TLD or WHOIS registrant country</td></tr>
+    <tr><td><code>site_operational</code></td><td>True/False</td><td>Whether the site returned a successful HTTP response</td></tr>
+    <tr><td><code>first_cookies</code></td><td>List</td><td>Names of cookies set on first page load</td></tr>
+    <tr><td><code>site_language_translatable</code></td><td>True/False</td><td>Homepage has translation mechanism</td></tr>
+    <tr><td><code>terms_language_translatable</code></td><td>True/False</td><td>Terms page is translatable</td></tr>
+    <tr><td><code>policies_language_translatable</code></td><td>True/False</td><td>Privacy/cookie policy pages are translatable</td></tr>
+    <tr><td><code>any_site_redirection</code></td><td>URL or empty</td><td>Redirect destination if domain redirects to a different site</td></tr>
+    <tr><td><code>online_purchase</code></td><td>True/False</td><td>E-commerce/purchase functionality detected</td></tr>
+    <tr><td><code>cookie_banner_popup</code></td><td>True/False</td><td>Cookie consent banner or popup visible</td></tr>
+    <tr><td><code>cookie_policy_compliance</code></td><td>True/False</td><td>Cookie policy link found in banner or on page</td></tr>
+    <tr><td><code>privacy_policy_compliance</code></td><td>True/False</td><td>Privacy policy link found</td></tr>
+    <tr><td><code>terms_of_use_compliance</code></td><td>True/False</td><td>Terms of use link found</td></tr>
+    <tr><td><code>disability_widget</code></td><td>True/False</td><td>Accessibility widget present</td></tr>
+    <tr><td><code>chatbot_presence</code></td><td>True/False</td><td>Chatbot or live chat detected</td></tr>
+    <tr><td><code>chatbot_disclosure</code></td><td>True/False</td><td>Chatbot discloses it is AI/bot</td></tr>
+    <tr><td><code>social_media_links</code></td><td>True/False</td><td>Social media platform links found</td></tr>
+    <tr><td><code>contact_us_page</code></td><td>True/False</td><td>Contact page with form, email, or phone found</td></tr>
+    <tr><td><code>privacy_policy_opt_in</code></td><td>True/False</td><td>Privacy/data collection opt-in mechanism found</td></tr>
+    <tr><td><code>marketing_opt_in_tick_box</code></td><td>True/False</td><td>Marketing email subscription checkbox found</td></tr>
+    <tr><td><code>mobile_app_download_link</code></td><td>True/False</td><td>App store download link found</td></tr>
+</table>
+
+<h2 id="interpreting">9. Interpreting Results</h2>
+
+<h3>Common Patterns</h3>
+<div class="callout">
+    <strong>Redirecting domains:</strong> Many regional domains (e.g., carboline.sg) redirect to a parent site (carboline.com).
+    When this happens, the scan evaluates the <em>destination</em> site's compliance, since that is what users actually see.
+    The <code>any_site_redirection</code> field records the redirect target.
+</div>
+
+<div class="callout callout-warn">
+    <strong>False negatives:</strong> Some checks may report <code>False</code> even when a feature exists, if it is:
+    <ul style="margin-top: 0.5rem;">
+        <li>Loaded via a delayed third-party script (after the scanner's wait time)</li>
+        <li>Behind a login wall or geo-restriction</li>
+        <li>Implemented with non-standard markup that the scanner doesn't recognize</li>
+    </ul>
+    When in doubt, manually verify flagged items.
+</div>
+
+<h3>Key Compliance Expectations</h3>
+<ul>
+    <li><strong>Cookie Banner:</strong> Required for GDPR/CCPA compliance. Sites targeting EU or California users should have one.</li>
+    <li><strong>Privacy Policy:</strong> Expected on all operational sites.</li>
+    <li><strong>Terms of Use:</strong> Expected on all operational sites.</li>
+    <li><strong>Accessibility Widget:</strong> Recommended for ADA/WCAG compliance.</li>
+    <li><strong>Chatbot Disclosure:</strong> Required by California SB 1001 if a chatbot is present.</li>
+    <li><strong>Translation:</strong> Recommended for sites serving non-English-speaking markets.</li>
+</ul>
+
+<h2 id="faq">10. Frequently Asked Questions</h2>
+
+<h3>Q: When does the scan run?</h3>
+<p>The 1st of every month at 6:00 AM UTC. Results appear in blob storage approximately 30&ndash;60 minutes later.</p>
+
+<h3>Q: How do I trigger an ad-hoc scan?</h3>
+<p>Contact the development team. The function can be temporarily configured with <code>run_on_startup=True</code>, rebuilt, and redeployed to trigger an immediate run.</p>
+
+<h3>Q: A website shows as not operational but it works in my browser. Why?</h3>
+<p>The scanner uses a headless browser which some sites may block. The site may also have been temporarily down during the scan. Check the <code>any_site_redirection</code> field&mdash;the scanner may have followed a redirect chain that ended in an error.</p>
+
+<h3>Q: Why does a website show no cookie banner when I can see one?</h3>
+<p>Some cookie banners are geo-targeted (only shown to EU visitors) or use a consent management platform that the scanner's detection doesn't cover. The scanner does detect the major platforms: OneTrust, Cookiebot, Didomi, TrustArc, and Quantcast.</p>
+
+<h3>Q: How accurate is the PDF report narrative?</h3>
+<p>The narrative is generated by Azure OpenAI (GPT-4o) based on the raw scan data. It accurately reflects the data collected but should be reviewed by the compliance team, as the AI may interpret ambiguous results differently than a human reviewer.</p>
+
+<h3>Q: Can the input domain list be changed?</h3>
+<p>Yes. The scanner reads from <code>ComplianceData/Blank_Websites_check 2024.xlsx</code>. Update the "Domain Name" column in that Excel file, rebuild the Docker image, and redeploy.</p>
+
+<h3>Q: Where is the scanner hosted?</h3>
+<p>Azure Container App (Function) named <code>compliance-scanner-func</code> in the <code>rpm-ai-test</code> resource group, East US 2 region. It runs on a Consumption workload profile with 2 CPU cores and 4 GB memory.</p>
+
+<div class="footer">
+    <p>Website Compliance Evaluator &mdash; RPM International &mdash; Last updated: March 2026</p>
+</div>
+
+</body>
+</html>

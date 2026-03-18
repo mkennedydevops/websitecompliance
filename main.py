@@ -1,7 +1,3 @@
-import sys
-if sys.version_info[:2] != (3, 11):
-    sys.exit(f"ERROR: Expected Python 3.11, got {sys.version}. Activate the .venv first.")
-
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
@@ -9,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from blob_storage import upload_file
 from ComplianceData.populate_websites_checklist import update_data
 from models.sitestate import SiteState
 from orchestrator import normalize_domain, run_domain
@@ -79,10 +76,12 @@ def main():
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame([r.model_dump() for r in results]).to_csv(csv_path, index=False)
     print(f"\nEvidence CSV saved: {csv_path}")
+    upload_file(str(csv_path), "evidence")
 
     print("============ Generating Report ============\n")
     report_path = generate_report(results, run_id=run_id)
     print(f"\nConsolidated report saved: {report_path}\n")
+    upload_file(report_path, "reports")
 
 
 if __name__ == "__main__":

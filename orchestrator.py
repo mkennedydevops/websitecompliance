@@ -2,6 +2,7 @@ import logging
 import re
 from urllib.parse import urlparse
 
+import requests
 from playwright.sync_api import sync_playwright
 
 from InformationCategories.accessibility_and_automation import run_accessibility_and_automation
@@ -105,6 +106,37 @@ def _try_goto(page, url: str, timeout: int = 30000):
         raise
 
 
+def _discover_redirect(url: str) -> str | None:
+    """use a lightweight requests call to discover if a domain redirects
+    to a different working site. catches redirects that playwright misses
+    due to dns/ssl timeouts on cctld domains."""
+    base_host = _bare_host(url)
+    variants = [url]
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    if not host.startswith("www."):
+        variants.append(url.replace(f"://{host}", f"://www.{host}", 1))
+    if url.startswith("https://"):
+        variants.append("http://" + url[8:])
+        if not host.startswith("www."):
+            variants.append("http://www." + url[8:])
+
+    for attempt in variants:
+        try:
+            resp = requests.get(
+                attempt, timeout=15, allow_redirects=True,
+                headers={"User-Agent": "Mozilla/5.0"},
+                verify=False,
+            )
+            landed = _bare_host(resp.url)
+            if landed != base_host and resp.status_code < 400:
+                print(f"  [REDIRECT DISCOVERED] {_clean_host(url)} -> {resp.url}")
+                return resp.url
+        except Exception:
+            continue
+    return None
+
+
 def run_domain(domain_name: str):
     url = normalize_domain(domain_name)
     fallback_url = _extract_fallback(domain_name)
@@ -137,9 +169,26 @@ def run_domain(domain_name: str):
                     print(f"  [RETRY] {_clean_host(url)} failed, trying fallback {_clean_host(fallback_url)}")
                     url = fallback_url
                     session.base_url = url
-                    response = _try_goto(page, url)
+                    try:
+                        response = _try_goto(page, url)
+                    except Exception:
+                        #fallback also failed, try redirect discovery
+                        redirect_target = _discover_redirect(normalize_domain(domain_name))
+                        if redirect_target:
+                            url = redirect_target
+                            session.base_url = url
+                            response = _try_goto(page, url)
+                        else:
+                            raise
                 else:
-                    raise e
+                    #no annotation fallback — try redirect discovery before giving up
+                    redirect_target = _discover_redirect(url)
+                    if redirect_target:
+                        url = redirect_target
+                        session.base_url = url
+                        response = _try_goto(page, url)
+                    else:
+                        raise e
 
             session.initial_status = response.status if response else None
             session.base_url = page.url

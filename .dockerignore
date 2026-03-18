@@ -1,0 +1,16 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.git/
+.gitignore
+.env
+data/
+screenshots/
+prototyping/
+example_output/
+tests/
+*.md
+comparison_report*.txt
+todo.txt
+questions_for_jessica.txt

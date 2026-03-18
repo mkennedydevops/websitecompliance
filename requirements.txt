@@ -1,4 +1,14 @@
-pandas
-requests
+azure-functions
+azure-storage-blob
+fpdf2
+openai
 openpyxl
+pandas
+playwright
+pycountry
+pydantic
+python-dotenv
+python-whois
+requests
+tldextract
 
