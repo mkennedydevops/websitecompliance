@@ -15,6 +15,7 @@ ENV/
 # ── Secrets / environment ────────────────────────────
 .env
 .env.*
+!.env.example
 local.settings.json
 
 # ── IDE / Editor ─────────────────────────────────────
@@ -29,6 +30,8 @@ Thumbs.db
 .DS_Store
 
 # ── Runtime output (regenerated each run) ────────────
-data/evidence/
-data/reports/
+data/
 screenshots/
+
+# ── Azure Functions (no longer used — ACI model) ─────
+.python_packages
