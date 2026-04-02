@@ -28,6 +28,7 @@ local.settings.json
 # ── OS artifacts ─────────────────────────────────────
 Thumbs.db
 .DS_Store
+~$*
 
 # ── Runtime output (regenerated each run) ────────────
 data/
