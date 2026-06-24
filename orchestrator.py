@@ -1,9 +1,13 @@
 import logging
 import re
-from urllib.parse import urlparse
+import warnings
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from urllib.parse import urljoin, urlparse
 
 import requests
 from playwright.sync_api import sync_playwright
+
+warnings.filterwarnings("ignore", category=requests.packages.urllib3.exceptions.InsecureRequestWarning)
 
 from InformationCategories.accessibility_and_automation import run_accessibility_and_automation
 from InformationCategories.functionality_and_access import run_functionality_and_access
@@ -14,6 +18,12 @@ from models.session import Session
 from models.sitestate import SiteState
 
 logger = logging.getLogger(__name__)
+
+#surface-level dead-link check (homepage only — no recursion)
+_DEAD_LINK_MAX = 50          #max unique homepage links checked per site
+_DEAD_LINK_TIMEOUT = 5       #seconds per request
+_DEAD_LINK_WORKERS = 8       #parallel requests per site
+_DEAD_LINK_HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 
 def normalize_domain(raw: str) -> str:
@@ -137,6 +147,75 @@ def _discover_redirect(url: str) -> str | None:
     return None
 
 
+def _collect_homepage_links(page) -> list[tuple[str, str]]:
+    """Return up to _DEAD_LINK_MAX unique (absolute_url, link_text) pairs from the homepage."""
+    try:
+        raw = page.eval_on_selector_all(
+            "a[href]",
+            "els => els.map(e => ({href: e.getAttribute('href') || '', "
+            "text: (e.innerText || e.textContent || '').trim()}))",
+        )
+    except Exception:
+        return []
+
+    base = page.url
+    seen: set[str] = set()
+    out: list[tuple[str, str]] = []
+    for item in raw:
+        href = (item.get("href") or "").strip()
+        if not href or href.lower().startswith(("#", "javascript:", "mailto:", "tel:")):
+            continue
+        absolute = urljoin(base, href)
+        parsed = urlparse(absolute)
+        if parsed.scheme not in ("http", "https"):
+            continue
+        key = absolute.rstrip("/")
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((absolute, re.sub(r"\s+", " ", item.get("text") or "").strip()[:120]))
+        if len(out) >= _DEAD_LINK_MAX:
+            break
+    return out
+
+
+def _check_link(url: str, link_text: str) -> dict:
+    """Check a single URL. Dead = 404/410/451, any 5xx, or request exception."""
+    try:
+        resp = requests.get(
+            url,
+            timeout=_DEAD_LINK_TIMEOUT,
+            allow_redirects=True,
+            headers=_DEAD_LINK_HEADERS,
+            verify=False,
+            stream=True,
+        )
+        status: int | str = resp.status_code
+        resp.close()
+        is_dead = status in (404, 410, 451) or status >= 500
+    except requests.RequestException as exc:
+        status = exc.__class__.__name__
+        is_dead = True
+    return {"url": url, "link_text": link_text, "status": status, "is_dead": is_dead}
+
+
+def check_homepage_dead_links(page, domain_name: str) -> list[dict]:
+    """Check every homepage anchor and return only the dead ones, tagged with domain_name."""
+    links = _collect_homepage_links(page)
+    if not links:
+        return []
+    workers = min(_DEAD_LINK_WORKERS, len(links))
+    records: list[dict] = []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_check_link, url, text) for url, text in links]
+        for future in as_completed(futures):
+            rec = future.result()
+            if rec["is_dead"]:
+                rec = {"domain_name": domain_name, **rec}
+                records.append(rec)
+    return records
+
+
 def run_domain(domain_name: str):
     url = normalize_domain(domain_name)
     fallback_url = _extract_fallback(domain_name)
@@ -210,7 +289,10 @@ def run_domain(domain_name: str):
             state = run_functionality_and_access(state, session)
             state = run_accessibility_and_automation(state, session)
 
-            return state
+            #surface-level dead-link scan (homepage anchors only)
+            dead_links = check_homepage_dead_links(page, state.domain_name or _clean_host(url))
+
+            return state, dead_links
 
         finally:
             browser.close()

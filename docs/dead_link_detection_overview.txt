@@ -1,0 +1,55 @@
+DEAD LINK DETECTION - HOW IT WORKS
+===================================
+
+WHAT IS A DEAD LINK?
+--------------------
+A dead link is a link on one of our websites that leads nowhere — the user
+clicks it and gets an error page ("Page Not Found," server error, etc.)
+instead of the content they expected.
+
+
+WHAT THE TOOL DOES
+------------------
+For each website in our portfolio, the tool:
+
+  1. Visits the homepage
+  2. Collects every link on that page (up to 40 links)
+  3. Clicks each link to see if it works or is broken
+  4. For pages that DO work, it goes one level deeper — finds the links
+     on THOSE pages and checks them too (up to 2 levels deep)
+  5. Records which links are broken and why
+
+
+HOW IT DECIDES A LINK IS "DEAD"
+-------------------------------
+  DEAD (broken):
+    - "Page Not Found" errors (404)
+    - "Page Permanently Removed" (410)
+    - "Blocked for Legal Reasons" (451)
+    - Server crashes / errors (500, 502, 503, etc.)
+    - Connection failures (site completely unreachable)
+
+  NOT DEAD (working or expected behavior):
+    - Login-required pages (401, 403) — the page exists, it just needs a password
+    - "Too Many Requests" (429) — the server is busy, not broken
+    - Redirects — the link forwards to the right place automatically
+
+
+SCOPE AND LIMITS
+----------------
+  - Checks up to 200 links per website
+  - Goes 2 levels deep (homepage → subpage → subpage links)
+  - Only follows links that stay on the same website (ignores external links
+    for deeper crawling, but checks them at the first level)
+  - Each link gets 6 seconds to respond before being marked as broken
+  - Runs 8 link checks at the same time to stay fast
+
+
+WHAT YOU SEE IN THE REPORT
+--------------------------
+  - Dead link count: how many broken links were found on each site
+  - Total links crawled: how many links were checked in total
+  - Dead link details: the specific broken URLs and what error they returned
+  - A separate CSV file (link_crawl) with every single link checked,
+    including which page it was found on, where it pointed, and whether
+    it was dead or alive

@@ -29,3 +29,16 @@ def compliance_scan_trigger(timer: func.TimerRequest) -> None:
     except Exception:
         logging.exception("compliance scan failed.")
         raise
+
+
+@app.route(route="run-scan", auth_level=func.AuthLevel.FUNCTION, methods=["POST"])
+def compliance_scan_http(req: func.HttpRequest) -> func.HttpResponse:
+    """Manual trigger for testing — POST with a function key."""
+    logging.info("manual compliance scan requested at %s", datetime.now(timezone.utc).isoformat())
+    from main import main
+    try:
+        main()
+    except Exception as e:
+        logging.exception("manual compliance scan failed.")
+        return func.HttpResponse(f"failed: {e}", status_code=500)
+    return func.HttpResponse("compliance scan completed", status_code=200)

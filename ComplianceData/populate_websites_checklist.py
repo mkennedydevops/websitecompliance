@@ -153,21 +153,41 @@ def update_data(results: list):
     else:
         wb = Workbook()
         ws = wb.active
-        #write header row from the first result's keys
-        if results:
-            headers = list(results[0].model_dump().keys())
-            ws.append(headers)
-            for cell in ws[1]:
+
+    if not results:
+        wb.save(filename)
+        return
+
+    desired_headers = list(results[0].model_dump().keys())
+    existing_headers = [cell.value for cell in ws[1]] if ws.max_row >= 1 else []
+    existing_headers = [header for header in existing_headers if header is not None]
+
+    if not existing_headers:
+        for col_idx, header in enumerate(desired_headers, 1):
+            cell = ws.cell(row=1, column=col_idx, value=header)
+            cell.fill = blue_fill
+            cell.font = black_font
+        existing_headers = desired_headers[:]
+    else:
+        for header in desired_headers:
+            if header not in existing_headers:
+                col_idx = len(existing_headers) + 1
+                cell = ws.cell(row=1, column=col_idx, value=header)
                 cell.fill = blue_fill
                 cell.font = black_font
+                existing_headers.append(header)
 
     for result in results:
         row = result.model_dump()
-        #convert list/dict values to strings for excel compatibility
-        values = [
-            ", ".join(v) if isinstance(v, list) else str(v) if isinstance(v, (dict, list)) else v
-            for v in row.values()
-        ]
+        values = []
+        for header in existing_headers:
+            value = row.get(header)
+            if isinstance(value, list):
+                values.append(", ".join(str(item) for item in value))
+            elif isinstance(value, dict):
+                values.append(str(value))
+            else:
+                values.append(value)
         ws.append(values)
 
         for key, value in row.items():

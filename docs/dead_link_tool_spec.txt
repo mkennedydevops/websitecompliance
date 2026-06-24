@@ -1,0 +1,188 @@
+DEAD LINK CRAWLER — STANDALONE TOOL SPECIFICATION
+===================================================
+
+Build a standalone Python CLI tool that crawls a website and finds broken
+(dead) links.  The tool should accept one or more domain names, visit each
+site, and produce a CSV report of every link checked along with its status.
+
+
+INPUT
+-----
+- A list of domain names (plain strings like "www.example.com") provided
+  via a text file (one domain per line) or CLI arguments.
+- The tool should normalize each domain: strip whitespace, prepend
+  "https://" if no scheme is present.
+
+
+OUTPUT (two files per run)
+--------------------------
+1. **summary CSV** — one row per domain:
+     domain, dead_link_count, total_links_crawled, crawl_depth, dead_link_details
+
+   "dead_link_details" is a list of formatted strings:
+     "STATUS_CODE | URL | LINK_TEXT"
+   e.g. "404 | https://example.com/old-page | About Us"
+
+2. **detail CSV** — one row per link checked across all domains:
+     domain, source_url, expected_url, actual_url, status, depth, link_text, is_dead
+
+
+CRAWL ALGORITHM (Breadth-First Search)
+--------------------------------------
+The crawler uses BFS starting from each site's homepage:
+
+DEPTH 0 (homepage):
+  1. Load the homepage in a headless browser (Playwright, Chromium).
+  2. Extract all <a href="..."> links from the page using JavaScript
+     evaluation (page.eval_on_selector_all).  This captures links rendered
+     by JavaScript, not just static HTML.
+  3. Filter out non-HTTP links: skip mailto:, tel:, javascript:, #anchors.
+  4. Resolve relative URLs to absolute using the page's base URL.
+  5. Deduplicate by normalizing URLs (strip trailing slash).
+  6. Cap at 40 links from the homepage.
+  7. These links become the "current batch" for depth 0.
+
+FOR EACH DEPTH LEVEL (0, 1, 2):
+  1. CHECK phase — For every URL in the current batch, do a parallel
+     HTTP GET request (using the requests library, NOT the browser):
+       - timeout: 6 seconds
+       - follow redirects (allow_redirects=True)
+       - skip SSL verification (verify=False) to handle sites with
+         expired/invalid certs
+       - use stream=True to avoid downloading the full response body
+       - record: source_url, expected_url, actual_url (after redirects),
+         HTTP status code, link_text, is_dead flag
+       - on request exception (DNS failure, timeout, connection error):
+         mark is_dead=True, use the exception class name as the status
+
+  2. EXPAND phase (only if depth < max_depth) — From the results of the
+     CHECK phase, select links that are:
+       a) NOT dead
+       b) On the SAME domain as the homepage (compare bare hostnames,
+          stripping "www." prefix)
+     Take up to 25 of these pages.  For each one, fetch its HTML via
+     requests.get() (NOT the browser) and parse out all <a href> links
+     using Python's html.parser.HTMLParser.  These child links (minus
+     already-visited URLs) become the next depth's batch.
+
+  3. Track visited URLs in a set to prevent re-checking the same link.
+
+STOP CONDITIONS:
+  - Reached max depth (2)
+  - Hit 200 total links checked across all depths
+  - No more links to expand
+
+
+DEAD LINK CLASSIFICATION
+-------------------------
+A link is "dead" if its HTTP status code is:
+  - 404 (Not Found)
+  - 410 (Gone)
+  - 451 (Unavailable for Legal Reasons)
+  - >= 500 (any server error: 500, 502, 503, etc.)
+  - Request exception (DNS failure, connection timeout, etc.)
+
+A link is NOT dead if its status code is:
+  - 2xx (success)
+  - 3xx (redirect — already followed by allow_redirects=True)
+  - 401 (requires authentication — page exists)
+  - 403 (forbidden — page exists but access denied)
+  - 429 (rate limited — temporary, not broken)
+
+
+CONSTANTS / CONFIGURATION
+--------------------------
+These should be configurable (CLI flags or config file):
+
+  MAX_LINKS_FROM_HOMEPAGE = 40    # max links to collect from the homepage
+  LINK_CHECK_WORKERS      = 8    # parallel threads for HTTP checks
+  LINK_CHECK_TIMEOUT      = 6    # seconds per HTTP request
+  CRAWL_MAX_DEPTH         = 2    # how many levels deep to crawl
+  CRAWL_MAX_PAGES_PER_DEPTH = 25 # max pages to expand per depth level
+  CRAWL_MAX_TOTAL         = 200  # hard cap on total links checked per site
+  USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+
+KEY IMPLEMENTATION DETAILS
+---------------------------
+
+1. LINK EXTRACTION FROM BROWSER (depth 0 only):
+   Use Playwright's page.eval_on_selector_all("a[href]", ...) to get hrefs
+   and link text from the live DOM.  This is important because many sites
+   render navigation via JavaScript.
+
+2. LINK EXTRACTION FROM HTML (depth 1+):
+   For deeper levels, DON'T use the browser.  Fetch raw HTML via requests
+   and parse with Python's html.parser.HTMLParser subclass.  This is much
+   faster and avoids spinning up browser pages for hundreds of URLs.
+
+   The parser should:
+   - Track when inside an <a> tag
+   - Collect the href attribute
+   - Accumulate inner text between <a> and </a>
+   - Emit (href, text) pairs on </a>
+
+3. URL NORMALIZATION:
+   - Strip trailing slashes for dedup comparison
+   - Resolve relative URLs with urllib.parse.urljoin
+   - Skip non-http(s) schemes
+   - Skip #anchors, javascript:, mailto:, tel:
+
+4. HOSTNAME COMPARISON (for same-site filtering):
+   - Parse with urllib.parse.urlparse
+   - Extract netloc, lowercase it, strip "www." prefix
+   - Compare bare hostnames to decide if a link is "internal"
+
+5. PARALLEL EXECUTION:
+   - Use concurrent.futures.ThreadPoolExecutor for link checking
+   - Use min(LINK_CHECK_WORKERS, batch_size) workers
+   - Both the CHECK phase and the EXPAND phase (fetching child pages)
+     run in parallel
+
+6. HTTP REQUESTS:
+   - Set User-Agent header to look like a real browser
+   - Suppress InsecureRequestWarning since verify=False is used
+   - Use stream=True when checking link status to avoid downloading
+     large files — close the response immediately after reading status
+   - Separate timeout for link checks (6s) vs page fetches (10s)
+
+7. BROWSER SETUP:
+   - Playwright Chromium, headless=True
+   - Viewport: 1920x1080
+   - ignore_https_errors=True
+   - Custom user agent string
+
+8. ERROR HANDLING:
+   - If the homepage fails to load, try adding "www." prefix
+   - Then try HTTP instead of HTTPS
+   - Then try HTTP + www
+   - If all fail, mark the domain as unreachable and move on
+   - Individual link check failures should not crash the crawl
+
+
+DEPENDENCIES
+------------
+  - playwright (browser automation for homepage loading)
+  - requests (HTTP requests for link checking)
+  - concurrent.futures (parallel execution — stdlib)
+  - html.parser (HTML parsing — stdlib)
+  - urllib.parse (URL manipulation — stdlib)
+  - re (regex — stdlib)
+  - json (serialization — stdlib)
+  - pandas (CSV output — optional, could use csv stdlib)
+
+
+EXAMPLE USAGE
+-------------
+  python dead_link_checker.py domains.txt --output-dir ./results
+  python dead_link_checker.py --domains www.example.com www.test.org
+  python dead_link_checker.py domains.txt --max-depth 3 --max-total 500
+
+
+EXAMPLE OUTPUT (detail CSV)
+---------------------------
+  domain,source_url,expected_url,actual_url,status,depth,link_text,is_dead
+  www.example.com,https://www.example.com,https://www.example.com/about,https://www.example.com/about,200,0,About Us,False
+  www.example.com,https://www.example.com,https://www.example.com/old,https://www.example.com/old,404,0,Old Page,True
+  www.example.com,https://www.example.com/about,https://www.example.com/team,https://www.example.com/team,200,1,Our Team,False
+  www.example.com,https://www.example.com/about,https://cdn.example.com/gone,https://cdn.example.com/gone,ConnectionError,1,,True

@@ -536,6 +536,9 @@ def render_pdf(report: PortfolioReport, states: List[SiteState], filepath: str):
 
     def _draw_table_row(label_text: str, value_text: str, fill_color):
         """Draw one table row where both cells wrap and share the same height."""
+        #strip characters outside Latin-1 (Helvetica can't render them)
+        label_text = label_text.encode("latin-1", errors="ignore").decode("latin-1")
+        value_text = value_text.encode("latin-1", errors="ignore").decode("latin-1")
         label_lines = _calc_lines(label_text, label_w - 2)
         value_lines = _calc_lines(value_text, value_w - 2)
         row_lines = max(label_lines, value_lines)

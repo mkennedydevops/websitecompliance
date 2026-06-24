@@ -1,16 +1,46 @@
+# Local virtualenvs / caches
 .venv/
 venv/
+env/
 __pycache__/
+**/__pycache__/
 *.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Source control / editor
 .git/
 .gitignore
+.github/
+.vscode/
+.idea/
+
+# Secrets / local-only settings (never bake into image)
 .env
+.env.*
+local.settings.json
+
+# Generated output — function writes fresh files at runtime / uploads to Blob
 data/
 screenshots/
+ComplianceData/azure_run/
+
+# Docs and one-off scratch
+docs/
 prototyping/
 example_output/
+infra/
 tests/
 *.md
 comparison_report*.txt
 todo.txt
 questions_for_jessica.txt
+_temp_*.json
+
+# Build-context noise
+Dockerfile
+.dockerignore
