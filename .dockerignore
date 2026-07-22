@@ -44,3 +44,9 @@ _temp_*.json
 # Build-context noise
 Dockerfile
 .dockerignore
+*.zip
+*.tar
+*.tar.gz
+.coverage
+~$*
+*.docx

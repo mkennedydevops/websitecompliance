@@ -34,5 +34,10 @@ Thumbs.db
 data/
 screenshots/
 
+# ── Historical scan outputs (business data, not for public repo) ──
+ComplianceData/*.csv
+ComplianceData/azure_run/
+example_output/
+
 # ── Azure Functions (no longer used — ACI model) ─────
 .python_packages
